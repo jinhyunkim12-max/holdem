@@ -106,3 +106,22 @@ dialog p, dialog li { font-size: 14px; line-height: 1.6; }
 #rankList small { display: block; }
 #rankList .ex { display: flex; justify-content: space-between; margin-top: 3px; }
 #rankList .ex .card { --w: 29px; }
+
+/* 글라스 버튼 */
+body { background: radial-gradient(120% 70% at 50% 0%, #1c4636 0%, #0d1b16 60%, #0a1420 100%) fixed #0d1b16; min-height: 100vh; }
+button, #ranks summary {
+  background: linear-gradient(180deg, #ffffff2e, #ffffff0f 48%, #ffffff08);
+  border: 1px solid #ffffff38; border-radius: 16px;
+  box-shadow: inset 0 1px 0 #ffffff55, inset 0 -1px 0 #0003, 0 4px 14px #0006;
+  -webkit-backdrop-filter: blur(12px) saturate(150%); backdrop-filter: blur(12px) saturate(150%);
+  text-shadow: 0 1px 2px #0008; transition: transform .08s, filter .15s;
+}
+button:active:not(:disabled), #ranks summary:active { transform: scale(.96); filter: brightness(1.25); }
+header button { border-radius: 999px; padding: 6px 11px; }
+button.primary { background: linear-gradient(180deg, #ffe9a8ee, #eab944cc 50%, #d79f2bcc); border-color: #fff3c8aa; color: #2a1e03; text-shadow: 0 1px 0 #fff7; box-shadow: inset 0 1px 0 #fffc, 0 4px 18px #e7b84b55; }
+#actions > button:first-child:not(.primary):not(:only-child) { background: linear-gradient(180deg, #ff9a9a40, #c8404024); border-color: #ffb4b455; }
+#mic { border-radius: 999px; }
+#mic.live { border-color: #8dffb4; box-shadow: inset 0 1px 0 #ffffff55, 0 0 14px #5ee08a99; }
+input, select { background: #ffffff12; border-color: #ffffff30; }
+select option { background: #14291f; }
+#actions button.primary small { opacity: 1; font-weight: 600; }
