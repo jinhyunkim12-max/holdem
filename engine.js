@@ -85,6 +85,7 @@
       phase: 'waiting', // waiting | preflop | flop | turn | river | showdown
       handNo: 0, step: 0, dealer: -1, turn: -1,
       board: [], deck: [], currentBet: 0, minRaise: 0,
+      bank: {}, // 나간 사람이 남긴 칩: id -> { chips, buyins }
       result: null, log: []
     };
   }
@@ -103,15 +104,22 @@
     return -1;
   }
   const seatOf = (g, id) => g.seats.findIndex(p => p && p.id === id);
+  // 자리를 비울 때 남은 칩을 맡아 둔다. 다 잃었으면 다음에는 새로 시작한다.
+  function keep(g, id, chips, buyins) {
+    if (chips > 0) g.bank[id] = { chips, buyins };
+    else delete g.bank[id];
+  }
 
   function sit(g, id, name, char = 0) {
     let s = seatOf(g, id);
     if (s >= 0) { g.seats[s].name = name; g.seats[s].char = char; g.seats[s].left = false; return s; }
     s = g.seats.findIndex(p => !p);
     if (s < 0) return -1;
-    g.seats[s] = { id, name, char, chips: g.opts.startChips, cards: [], bet: 0, total: 0, inHand: false,
-      folded: false, allIn: false, acted: false, raiseLocked: false, left: false, away: g.handNo > 0, buyins: 1, last: '' };
-    log(g, `${name} 님 입장`);
+    const saved = g.bank[id];
+    delete g.bank[id];
+    g.seats[s] = { id, name, char, chips: saved ? saved.chips : g.opts.startChips, cards: [], bet: 0, total: 0, inHand: false,
+      folded: false, allIn: false, acted: false, raiseLocked: false, left: false, away: g.handNo > 0, buyins: saved ? saved.buyins : 1, last: '' };
+    log(g, saved ? `${name} 님 입장 (남은 칩 ${saved.chips} 그대로)` : `${name} 님 입장`);
     return s;
   }
 
@@ -127,7 +135,7 @@
         if (g.seats.filter(inHand).length === 1 || g.turn === s) progress(g, s);
         else if (g.seats.filter(canAct).every(q => q.acted && q.bet === g.currentBet)) progress(g, s);
       }
-    } else g.seats[s] = null;
+    } else { keep(g, p.id, p.chips, p.buyins); g.seats[s] = null; }
   }
 
   // 연결이 끊긴 사람은 폴드시키고 구경 상태로 둔다 (자리와 칩은 유지)
@@ -146,8 +154,10 @@
   // 딜러가 사라졌을 때, 남은 사람이 보던 화면으로 테이블을 다시 차린다. 하던 판은 낸 칩을 돌려준다.
   function restore(v, hostLeft) {
     const g = createGame({ startChips: v.startChips, sb: v.sb, bb: v.bb });
+    Object.assign(g.bank, v.bank);
     v.seats.forEach((q, i) => {
-      if (!q || q.left || (hostLeft && q.id === v.host)) return;
+      if (!q) return;
+      if (q.left || (hostLeft && q.id === v.host)) return keep(g, q.id, q.chips + (q.left ? 0 : q.total), q.buyins);
       const lost = q.id === v.host;
       g.seats[i] = { id: q.id, name: q.name, char: q.char, chips: q.chips + q.total, cards: [], bet: 0, total: 0, inHand: false, folded: false,
         allIn: false, acted: false, raiseLocked: false, left: false, away: lost || q.away, rest: q.rest, gone: lost, buyins: q.buyins, last: '' };
@@ -184,7 +194,7 @@
 
   function startHand(g) {
     if (!['waiting', 'showdown'].includes(g.phase)) return false;
-    g.seats.forEach((p, i) => { if (p && p.left) g.seats[i] = null; });
+    g.seats.forEach((p, i) => { if (p && p.left) { keep(g, p.id, p.chips, p.buyins); g.seats[i] = null; } });
     const players = g.seats.filter(ready);
     g.board = []; g.result = null; g.turn = -1;
     g.seats.forEach(p => {
@@ -354,7 +364,7 @@
     return {
       phase: g.phase, handNo: g.handNo, step: g.step, dealer: g.dealer, turn: g.turn,
       move: g.move || null, did: g.did || null, bust: g.bust || null, timeout: g.timeout || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
-      sb: g.opts.sb, bb: g.opts.bb, startChips: g.opts.startChips, sbSeat: g.sbSeat, bbSeat: g.bbSeat, result: g.result, log: g.log.slice(-8),
+      sb: g.opts.sb, bb: g.opts.bb, startChips: g.opts.startChips, sbSeat: g.sbSeat, bbSeat: g.bbSeat, result: g.result, log: g.log.slice(-8), bank: g.bank,
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {
         id: p.id, name: p.name, char: p.char, chips: p.chips, total: p.total, bet: p.bet, inHand: p.inHand, folded: p.folded, allIn: p.allIn,

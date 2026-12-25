@@ -125,7 +125,9 @@
     const { room, broker, epoch = 0 } = saved;
     const keys = await identity(); // 딜러였다가 참가자가 돼도 같은 사람으로 알아본다
     const hostId = await Net.fingerprint(keys.pub);
-    const game = saved.game || Poker.createGame(saved.opts);
+    let game = saved.game;
+    if (!game) { game = Poker.createGame(saved.opts); Object.assign(game.bank, load('bank')); } // 새 테이블에도 지난 칩을 이어서
+    game.bank = game.bank || {};
     const since = saved.since || Date.now();
     const announce = () => net.send(LOBBY, { room, pub: keys.pub, since, epoch, ts: Date.now(), started: game.handNo > 0 }, true);
     const peers = saved.peers || {}; // id -> pub
@@ -389,6 +391,7 @@
 
     playCards(v);
     playPeople(v);
+    remember(v);
     playTimeout(v);
     drawClock();
     $('restBtn').hidden = !v.seats[v.me] || !!v.seats[v.me].away;
@@ -441,6 +444,18 @@
       else for (let i = 0; i < now.board - heard.board; i++) Sound.play('flip', i * .18);
     }
     heard = now;
+  }
+
+  // 테이블이 사라져도 이어갈 수 있게, 본 칩을 이 기기에도 적어 둔다
+  function remember(v) {
+    if (mode !== 'host' && mode !== 'guest') return;
+    const bank = Object.assign(load('bank') || {}, v.bank);
+    v.seats.forEach(q => {
+      if (!q || (q.chips === 0 && q.allIn)) return;
+      if (q.chips > 0) bank[q.id] = { chips: q.chips, buyins: q.buyins };
+      else delete bank[q.id];
+    });
+    save('bank', bank);
   }
 
   // 차례 제한 시간 표시
