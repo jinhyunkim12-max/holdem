@@ -306,7 +306,7 @@
     timers.forEach(clearInterval); timers = [];
     if (net) net.close();
     if (voice) voice.stop();
-    Sound.table(false); Sound.duck(false); heard = null;
+    Sound.table(false); Sound.duck(false); heard = null; table = null; turnKey = '';
     voice = null; $('mic').hidden = true; $('micInfo').textContent = '';
     net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; lastBust = null; $('bust').innerHTML = ''; last = null; shownResult = 0; $('result').hidden = true; $('lastBtn').hidden = true; $('fx').innerHTML = '';
     $('table').hidden = true; $('home').hidden = false;
@@ -331,7 +331,7 @@
   function playMove(v) {
     const n = v.move ? v.move.n : 0;
     if (lastMove !== null && n > lastMove) {
-      Sound.play(v.move.allIn ? 'push' : 'bet');
+      Sound.play(v.move.allIn ? 'allin' : 'bet');
       // 콜 소리는 칩 소리 뒤에 따라 나온다
       const felt = $('felt'), [x, y] = seatXY(v.move.seat, v.me);
       const from = { x: felt.clientWidth * x / 100, y: felt.clientHeight * y / 100 };
@@ -373,6 +373,7 @@
     $('log').innerHTML = v.log.slice().reverse().map(l => `<li>${esc(l)}</li>`).join('');
 
     playCards(v);
+    playPeople(v);
     playMove(v);
     playEmote(v);
     playBust(v);
@@ -396,6 +397,7 @@
       b.style.left = Math.max(22, Math.min(78, x)) + '%';
       b.style.top = y + '%';
       $('fx').appendChild(b);
+      Sound.play('emote');
       setTimeout(() => b.remove(), 3000);
     }
     lastEmote = n;
@@ -407,12 +409,36 @@
     const now = { hand: v.handNo, board: v.board.length, did: v.did ? v.did.n : 0, over: v.phase === 'showdown' };
     if (heard) {
       if (now.did > heard.did && v.did.kind !== 'raise') Sound.play(v.did.kind, v.did.kind === 'call' ? .25 : 0);
-      if (now.over && !heard.over) Sound.play('win', .7);
+      if (now.over && !heard.over) {
+        // 승부를 보는 판은 공개 효과음 뒤에 승리음
+        const shown = v.result && v.result.showdown;
+        if (shown) Sound.play('showdown', .3);
+        Sound.play('win', shown ? 2 : .5);
+      }
       if (now.hand > heard.hand) { Sound.play('shuffle'); Sound.play('deal', 1.3); }
       else for (let i = 0; i < now.board - heard.board; i++) Sound.play('flip', i * .18);
     }
     heard = now;
   }
+
+  // 입장, 칩 다시 받기, 내 차례 알림
+  let table = null, turnKey = '', turnAt = 0;
+  function playPeople(v) {
+    const now = new Map(v.seats.filter(p => p && !p.left).map(p => [p.id, p.buyins]));
+    if (table) {
+      if ([...now.keys()].some(id => !table.has(id))) Sound.play('join');
+      if ([...now].some(([id, n]) => table.has(id) && n > table.get(id))) Sound.play('rebuy');
+    }
+    table = now;
+    const key = v.me >= 0 && v.turn === v.me ? v.handNo + ':' + v.step : '';
+    if (key && key !== turnKey) { turnAt = Date.now(); Sound.play('turn', .4); }
+    turnKey = key;
+  }
+  // 남은 시간 10초부터 1초마다
+  setInterval(() => {
+    const left = TURN_MS - (Date.now() - turnAt);
+    if (mode && turnKey && left > 0 && left <= 10000) Sound.play('timer');
+  }, 1000);
 
   // ── 승부 결과 ──
   let last = null, shownResult = 0;

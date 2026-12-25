@@ -1,6 +1,6 @@
 // 배경음악과 효과음. 휴대폰은 화면을 한 번 눌러야 소리가 나므로 첫 터치 때 깨운다.
 (function (root) {
-  const FILES = { bgm: 'bgm_poker', shuffle: 'sfx_shuffle', deal: 'sfx_card_deal', flip: 'sfx_card_flip', bet: 'sfx_chip_bet', push: 'sfx_chip_push', win: 'sfx_win', fold: 'sfx_fold', check: 'sfx_check', call: 'sfx_call' };
+  const FILES = { bgm: 'bgm_poker_v2', shuffle: 'sfx_shuffle', deal: 'sfx_card_deal', flip: 'sfx_card_flip', bet: 'sfx_chip_bet', allin: 'sfx_allin', emote: 'sfx_emote', join: 'sfx_join', rebuy: 'sfx_rebuy', showdown: 'sfx_showdown', timer: 'sfx_timer', turn: 'sfx_turn', win: 'sfx_win', fold: 'sfx_fold', check: 'sfx_check', call: 'sfx_call' };
   const get = k => { try { return localStorage.getItem('holdem-snd-' + k) !== '0'; } catch (e) { return true; } };
   const put = (k, v) => { try { localStorage.setItem('holdem-snd-' + k, v ? '1' : '0'); } catch (e) { /* 저장 불가 */ } };
 
