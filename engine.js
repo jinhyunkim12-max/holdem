@@ -353,7 +353,7 @@
     const reveal = g.phase === 'showdown' && g.result && g.result.showdown;
     return {
       phase: g.phase, handNo: g.handNo, step: g.step, dealer: g.dealer, turn: g.turn,
-      move: g.move || null, did: g.did || null, bust: g.bust || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
+      move: g.move || null, did: g.did || null, bust: g.bust || null, timeout: g.timeout || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
       sb: g.opts.sb, bb: g.opts.bb, startChips: g.opts.startChips, sbSeat: g.sbSeat, bbSeat: g.bbSeat, result: g.result, log: g.log.slice(-8),
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {

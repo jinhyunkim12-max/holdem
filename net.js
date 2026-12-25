@@ -113,7 +113,7 @@
         const end = v => { if (done) return; done = true; clearTimeout(wait); clearTimeout(limit); c.close(); res(v); };
         const limit = setTimeout(() => end(null), 8000);
         c = connect(i, lobby, m => { if (isFresh(m)) end({ broker: i, beacon: m }); },
-          up => { if (up && !done && !wait) wait = setTimeout(() => end({ broker: i, beacon: null }), 3500); });
+          up => { if (up && !done && !wait) wait = setTimeout(() => end({ broker: i, beacon: null }), 3500); }); // 너무 짧으면 기록이 늦게 와서 테이블이 둘로 갈린다
       });
       if (found) return found;
     }

@@ -57,6 +57,8 @@
       game,
       get running() { return game.handNo > 0; }, // 한 번 시작하면 계속 이어진다
       start() { const ok = Poker.startHand(game); onChange(); return ok; },
+      // 지금 차례의 남은 시간(ms)
+      left() { return turnKey === game.handNo + ':' + game.step ? Math.max(0, TURN_MS - (Date.now() - turnAt)) : TURN_MS; },
       handle(id, a) {
         if (a.type === 'leave') Poker.leave(game, id);
         else if (a.type === 'rebuy') Poker.rebuy(game, id);
@@ -85,7 +87,9 @@
           if (key !== turnKey) { turnKey = key; turnAt = now; }
           else if (now - turnAt > TURN_MS) {
             const p = game.seats[game.turn];
-            Poker.act(game, p.id, Poker.legal(game, game.turn).check ? 'check' : 'fold');
+            const seat = game.turn, type = Poker.legal(game, seat).check ? 'check' : 'fold';
+            Poker.act(game, p.id, type);
+            game.timeout = { n: (game.timeout ? game.timeout.n : 0) + 1, seat, type };
             onChange();
           }
         } else if (game.phase === 'showdown') {
@@ -132,13 +136,14 @@
     async function push(id) {
       if (!peers[id]) return;
       const v = Poker.view(game, id);
-      v.running = dealer.running; v.epoch = epoch; v.host = hostId;
+      v.running = dealer.running; v.epoch = epoch; v.host = hostId; v.left = dealer.left();
       net.send(`${topic}/p/${id}`, await Net.seal(await keyFor(id), v));
     }
     function changed() {
       save('host', { v: 2, room, broker, since, epoch, opts: saved.opts, game, peers, at: Date.now() });
       view = Poker.view(game, hostId);
-      view.running = dealer.running;
+      view.running = dealer.running; view.left = dealer.left();
+      setClock(view);
       render();
       Object.keys(peers).forEach(push);
     }
@@ -209,6 +214,7 @@
   // ── 참가자 ──
   async function startGuest(r, name) {
     mode = 'guest';
+    save('seated', Date.now());
     const me = await identity();
     const id = await Net.fingerprint(me.pub);
     const key = await Net.sharedKey(me.priv, r.hostPub);
@@ -230,13 +236,15 @@
         if (v.bye) { hostLeft = true; lastSeen = Date.now() - 14000; return; }
         lastSeen = Date.now(); hostLeft = false;
         if (v.voice) return void (voice && voice.receive(v.voice.from, v.voice.data));
-        if (v.full) { left = true; return goHome('방이 꽉 찼어요 (최대 8명).'); }
-        const sig = JSON.stringify(v);
+        if (v.full) { left = true; save('seated', null); return goHome('방이 꽉 찼어요 (최대 8명).'); }
+        const sig = JSON.stringify({ ...v, left: 0 }); // 남은 시간만 달라진 것은 다시 그리지 않는다
         view = v;
+        setClock(v);
         if (sig !== lastStep) { lastStep = sig; render(); } else renderStatus();
       } catch (e) { /* 다른 키의 메시지 */ }
     }, up => { online = up; if (up) hello(); renderStatus(); });
     every(hello, 4000);
+    every(() => { if (!view && online) hello(); }, 1000); // 앉기 전에는 자주 두드린다
     setupVoice(id, (to, data) => tell({ type: 'voice', to, data }));
     every(renderStatus, 2000);
     lastSeen = Date.now();
@@ -247,7 +255,7 @@
       return Math.max(0, line.findIndex(p => p.id === id));
     };
     every(async () => {
-      if (looking || left || !online || document.hidden || Date.now() - lastSeen < 14000) return;
+      if (looking || left || !online || Date.now() - lastSeen < 14000) return; // 화면이 뒤에 있어도 확인한다
       looking = true;
       const mine = session;
       try {
@@ -272,11 +280,12 @@
   // ── 연습 (통신 없음) ──
   function startPractice(name) {
     mode = 'practice';
-    const game = Poker.createGame({ startChips: 1000, sb: 5, bb: 10 });
+    const [sb, bb] = $('blinds').value.split('/').map(Number);
+    const game = Poker.createGame({ startChips: Number($('chips').value), sb, bb });
     const bots = [['bot1', '봇 민수'], ['bot2', '봇 지영'], ['bot3', '봇 태호']];
     Poker.sit(game, 'me', name, myChar());
     bots.forEach(([id, n], i) => Poker.sit(game, id, n, (myChar() + i + 1) % Avatars.count));
-    const dealer = makeDealer(game, () => { view = Poker.view(game, 'me'); view.running = dealer.running; render(); });
+    const dealer = makeDealer(game, () => { view = Poker.view(game, 'me'); view.running = dealer.running; view.left = dealer.left(); setClock(view); render(); });
     send = a => a.type === 'start' ? dealer.start() : dealer.handle('me', a);
     let botStep = -1, botAt = 0;
     every(() => {
@@ -309,7 +318,7 @@
     if (voice) voice.stop();
     Sound.table(false); Sound.duck(false); heard = null; table = null; turnKey = '';
     voice = null; $('mic').hidden = true; $('micInfo').textContent = '';
-    net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; lastBust = null; $('bust').innerHTML = ''; $('restBtn').hidden = true; last = null; shownResult = 0; $('result').hidden = true; $('lastBtn').hidden = true; $('fx').innerHTML = '';
+    net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; lastBust = null; lastTimeout = null; deadline = 0; $('timer').hidden = true; $('toast').hidden = true; $('bust').innerHTML = ''; document.querySelectorAll('.bubble').forEach(b => b.remove()); $('emotes').hidden = true; $('menu').hidden = true; $('restBtn').hidden = true; last = null; shownResult = 0; $('result').hidden = true; $('lastBtn').hidden = true; $('fx').innerHTML = '';
     $('table').hidden = true; $('home').hidden = false;
     initHome(msg);
   }
@@ -321,12 +330,16 @@
     $('status').textContent = t;
   }
 
+  // 인원수별로 쓰는 자리 번호 (0=아래, 시계 방향)
+  const LAYOUT = [[0], [0], [0, 4], [0, 3, 5], [0, 2, 4, 6], [0, 2, 3, 5, 6], [0, 1, 3, 4, 5, 7], [0, 1, 2, 3, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]];
   function seatXY(i, me) {
-    const k = (i - (me < 0 ? 0 : me) + 8) % 8; // 내 자리를 항상 아래로
+    const from = me < 0 ? 0 : me; // 내 자리를 항상 아래로
+    const order = view.seats.map((p, s) => p ? s : -1).filter(s => s >= 0).sort((a, b) => (a - from + 8) % 8 - (b - from + 8) % 8);
+    const k = LAYOUT[order.length][Math.max(0, order.indexOf(i))];
     const P = [[50, 92], [13, 76], [11, 49], [14, 21], [50, 11], [86, 21], [89, 49], [87, 76]];
     return P[k];
   }
-  const seatPos = (i, me) => { const [x, y] = seatXY(i, me); return `left:${x}%;top:${y}%`; };
+  const seatPos = (i, me) => { const [x, y] = seatXY(i, me); return `left:clamp(54px, ${x}%, calc(100% - 54px));top:clamp(72px, ${y}%, 100%)`; };
 
   // 새로 들어온 베팅이 있으면 손이 칩을 놓는다
   function playMove(v) {
@@ -353,7 +366,7 @@
       const cls = [i === v.me && 'me', seatXY(i, v.me)[0] < 30 && 'left', seatXY(i, v.me)[0] > 70 && 'right', v.turn === i && 'turn', (p.folded || (!p.inHand && v.phase !== 'waiting')) && 'folded', winners.includes(i) && 'win'].filter(Boolean).join(' ');
       const hand = over && v.result.hands[i];
       const act = hand || (p.left ? '퇴장' : p.rest ? '💤 자리비움' : p.away ? '👀 구경 중' : !p.inHand && v.phase !== 'waiting' ? '✋ 다음 판부터' : p.last);
-      return `<div class="seat ${cls}" style="${seatPos(i, v.me)}"><div class="box">${Avatars.svg(p.char)}
+      return `<div data-i="${i}" class="seat ${cls}" style="${seatPos(i, v.me)}"><div class="box">${Avatars.svg(p.char)}
         <div class="cards">${i === v.me ? '' : p.cards.map(c => Guide.card(c)).join('')}</div>
         <div class="name">${v.dealer === i ? '<span class="dealer">D</span>' : ''}${v.phase !== 'waiting' && i === v.sbSeat ? '<span class="blind">SB</span>' : ''}${v.phase !== 'waiting' && i === v.bbSeat ? '<span class="blind big">BB</span>' : ''}${esc(p.name)}</div>
         <div>💰${p.chips}${p.buyins > 1 ? ` <small>(충전${p.buyins - 1})</small>` : ''}</div>
@@ -376,6 +389,8 @@
 
     playCards(v);
     playPeople(v);
+    playTimeout(v);
+    drawClock();
     $('restBtn').hidden = !v.seats[v.me] || !!v.seats[v.me].away;
     playMove(v);
     playEmote(v);
@@ -391,15 +406,19 @@
   function playEmote(v) {
     const n = v.emote ? v.emote.n : 0;
     if (lastEmote !== null && n > lastEmote) {
-      const { seat, i } = v.emote, [x, y] = seatXY(seat, v.me);
-      $('fx').querySelectorAll(`[data-seat="${seat}"]`).forEach(b => b.remove());
+      const { seat, i } = v.emote;
+      document.querySelectorAll(`.bubble[data-seat="${seat}"]`).forEach(b => b.remove());
       const b = document.createElement('div');
       b.className = 'bubble';
       b.dataset.seat = seat;
       b.textContent = EMOTES[i];
-      b.style.left = Math.max(22, Math.min(78, x)) + '%';
-      b.style.top = y + '%';
-      $('fx').appendChild(b);
+      document.body.appendChild(b); // 테이블 밖으로도 나올 수 있게
+      const at = $('seats').querySelector(`[data-i="${seat}"]`);
+      if (at) {
+        const r = at.getBoundingClientRect(), half = b.offsetWidth / 2;
+        b.style.left = Math.max(half + 4, Math.min(innerWidth - half - 4, r.left + r.width / 2)) + scrollX + 'px';
+        b.style.top = Math.max(2, r.top - b.offsetHeight - 6) + scrollY + 'px';
+      }
       Sound.play('emote');
       setTimeout(() => b.remove(), 3000);
     }
@@ -424,8 +443,41 @@
     heard = now;
   }
 
+  // 차례 제한 시간 표시
+  let deadline = 0, lastTimeout = null;
+  function setClock(v) { deadline = v.turn >= 0 ? Date.now() + v.left : 0; drawClock(); }
+  function drawClock() {
+    const v = view, box = $('timer');
+    const p = v && v.turn >= 0 && v.seats[v.turn];
+    box.hidden = !(mode && p && deadline);
+    if (box.hidden) return;
+    const sec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const mine = v.turn === v.me;
+    $('timerText').textContent = mine ? `⏱ 내 차례 ${sec}초 · 지나면 자동 ${v.legal && v.legal.check ? '체크' : '폴드'}` : `⏱ ${p.name} 차례 ${sec}초`;
+    $('timerBar').style.width = Math.min(100, sec / (TURN_MS / 1000) * 100) + '%';
+    box.classList.toggle('mine', mine);
+    box.classList.toggle('low', sec <= 10);
+  }
+  setInterval(drawClock, 500);
+  function playTimeout(v) {
+    const n = v.timeout ? v.timeout.n : 0;
+    if (lastTimeout !== null && n > lastTimeout) {
+      const { seat, type } = v.timeout, what = type === 'check' ? '체크' : '폴드';
+      const who = seat === v.me ? '내가' : v.seats[seat] ? v.seats[seat].name + '님이' : '';
+      if (who) toast(`⏰ ${who} 60초를 넘겨 자동 ${what}됐어요`);
+    }
+    lastTimeout = n;
+  }
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.hidden = true, 4000);
+  }
+
   // 입장, 칩 다시 받기, 내 차례 알림
-  let table = null, turnKey = '', turnAt = 0;
+  let table = null, turnKey = '';
   function playPeople(v) {
     const now = new Map(v.seats.filter(p => p && !p.left).map(p => [p.id, p.buyins]));
     if (table) {
@@ -434,12 +486,12 @@
     }
     table = now;
     const key = v.me >= 0 && v.turn === v.me ? v.handNo + ':' + v.step : '';
-    if (key && key !== turnKey) { turnAt = Date.now(); Sound.play('turn', .4); }
+    if (key && key !== turnKey) Sound.play('turn', .4);
     turnKey = key;
   }
   // 남은 시간 10초부터 1초마다
   setInterval(() => {
-    const left = TURN_MS - (Date.now() - turnAt);
+    const left = deadline - Date.now();
     if (mode && turnKey && left > 0 && left <= 10000) Sound.play('timer');
   }, 1000);
 
@@ -509,7 +561,8 @@
   function renderMine(v) {
     const p = v.seats[v.me];
     $('myCards').innerHTML = p ? p.cards.map(c => Guide.card(c, 'big')).join('') : '';
-    $('tip').textContent = p && p.cards.length && p.folded ? '이번 판은 폴드' : '';
+    $('tip').textContent = !p || !p.cards.length ? '' : p.folded ? '이번 판은 폴드'
+      : v.me === v.sbSeat ? `내가 스몰블라인드 (${v.sb})` : v.me === v.bbSeat ? `내가 빅블라인드 (${v.bb})` : '';
   }
 
   function renderActions(v) {
@@ -591,7 +644,7 @@
   EMOTES.forEach((text, i) => {
     const b = document.createElement('button');
     b.textContent = text;
-    b.onclick = () => send && send({ type: 'emote', i });
+    b.onclick = () => { if (send) send({ type: 'emote', i }); $('emotes').hidden = true; };
     $('emotes').appendChild(b);
   });
   const soundLabels = () => {
@@ -604,10 +657,14 @@
   $('restBtn').onclick = () => {
     if (view && view.turn === view.me && !confirm('지금 자리를 비우면 이번 판은 폴드돼요. 비울까요?')) return;
     if (send) send({ type: 'out' });
+    $('menu').hidden = true;
   };
+  const panel = (open, close) => () => { $(open).hidden = !$(open).hidden; $(close).hidden = true; };
+  $('emoteBtn').onclick = panel('emotes', 'menu');
+  $('menuBtn').onclick = panel('menu', 'emotes');
   $('rankList').innerHTML = Guide.rankList();
-  $('ranks').open = load('ranks') !== false;
-  $('ranks').ontoggle = () => save('ranks', $('ranks').open);
+  $('ranks').open = load('ranksOpen') === null ? innerWidth >= 900 : load('ranksOpen') === true;
+  $('ranks').ontoggle = () => save('ranksOpen', $('ranks').open);
 
   // ── 첫 화면 ──
   const myChar = () => Avatars.index(load('char'));
@@ -667,12 +724,13 @@
   $('exit').onclick = () => {
     if (mode === 'host') {
       if (!confirm('나가면 다른 사람이 딜러를 이어받아요. 하던 판은 낸 칩을 돌려주고 새로 시작해요. 나갈까요?')) return;
-      save('host', null);
+      save('host', null); save('seated', null);
       mode = null;
       timers.forEach(clearInterval); timers = [];
       return void farewell().finally(() => setTimeout(() => goHome(), 300));
     } else if (mode === 'guest') {
       if (!confirm('게임에서 나갈까요?')) return;
+      save('seated', null);
       send({ type: 'leave' });
       timers.forEach(clearInterval); timers = [];
       return void setTimeout(() => goHome(), 300);
@@ -694,6 +752,7 @@
     history.replaceState(null, '', location.pathname + location.search);
     initHome();
     const host = load('host'), name = load('name');
-    if (host && name && Date.now() - host.at < 12 * 3600000) enter(name);
+    const seated = Math.max(host ? host.at : 0, load('seated') || 0);
+    if (name && Date.now() - seated < 12 * 3600000) enter(name);
   })();
 })();
