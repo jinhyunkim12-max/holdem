@@ -40,7 +40,8 @@
     return new Uint8Array([head, ...len, ...body]);
   }
 
-  function connect(brokerIndex, topic, onMessage, onStatus) {
+  function connect(brokerIndex, topics, onMessage, onStatus, willTopic) {
+    topics = [].concat(topics);
     let ws, buf = new Uint8Array(0), alive = false, closed = false, pinger, retry, lastIn = 0;
     function start() {
       clearTimeout(retry);
@@ -48,7 +49,7 @@
       const sock = ws = new WebSocket(BROKERS[brokerIndex], 'mqtt');
       sock.binaryType = 'arraybuffer';
       buf = new Uint8Array(0);
-      sock.onopen = () => sock.send(packet(0x10, [...str('MQTT'), 4, 2, 0, 30, ...str('hp' + randomId(9))]));
+      sock.onopen = () => sock.send(packet(0x10, [...str('MQTT'), 4, willTopic ? 0x26 : 0x02, 0, 30, ...str('hp' + randomId(9)), ...(willTopic ? [...str(willTopic), 0, 0] : [])]));
       sock.onmessage = e => {
         if (sock !== ws) return;
         lastIn = Date.now();
@@ -74,14 +75,14 @@
         if (buf.length < i + len) return;
         const type = buf[0] >> 4, body = buf.slice(i, i + len);
         buf = buf.slice(i + len);
-        if (type === 2) ws.send(packet(0x82, [0, 1, ...str(topic), 0]));
+        if (type === 2) ws.send(packet(0x82, [0, 1, ...topics.flatMap(t => [...str(t), 0])]));
         else if (type === 9) {
           alive = true; onStatus(true);
           clearInterval(pinger);
           pinger = setInterval(() => ws.readyState === 1 && ws.send(new Uint8Array([0xc0, 0])), 20000);
         } else if (type === 3) {
           const tl = (body[0] << 8) | body[1];
-          try { onMessage(JSON.parse(dec.decode(body.slice(2 + tl)))); } catch (e) { /* 형식이 틀린 메시지는 무시 */ }
+          try { onMessage(JSON.parse(dec.decode(body.slice(2 + tl))), dec.decode(body.slice(2, 2 + tl))); } catch (e) { /* 형식이 틀린 메시지는 무시 */ }
         }
       }
     }
@@ -96,23 +97,28 @@
     document.addEventListener('visibilitychange', wake);
     start();
     return {
-      send(to, obj) { if (alive && ws.readyState === 1) ws.send(packet(0x30, [...str(to), ...enc.encode(JSON.stringify(obj))])); },
-      close() { closed = true; clearTimeout(retry); clearInterval(pinger); document.removeEventListener('visibilitychange', wake); if (ws) ws.close(); }
+      // retain: 나중에 들어온 사람도 받는다. obj가 null이면 보관된 것을 지운다
+      send(to, obj, retain) { if (alive && ws.readyState === 1) ws.send(packet(retain ? 0x31 : 0x30, [...str(to), ...(obj === null ? [] : enc.encode(JSON.stringify(obj)))])); },
+      close() { closed = true; clearTimeout(retry); clearInterval(pinger); document.removeEventListener('visibilitychange', wake); if (ws) { if (ws.readyState === 1) ws.send(new Uint8Array([0xe0, 0])); ws.close(); } }
     };
   }
 
-  // 열리는 중계 서버를 고른다 (방 만들 때 한 번)
-  async function pickBroker() {
+  // 지금 열려 있는 테이블을 찾는다. { broker, beacon } — beacon이 없으면 아무도 없는 것
+  const FRESH = 90000;
+  const isFresh = b => !!b && typeof b.room === 'string' && typeof b.pub === 'string' && Math.abs(Date.now() - b.ts) < FRESH;
+  async function findTable(lobby) {
     for (let i = 0; i < BROKERS.length; i++) {
-      const ok = await new Promise(res => {
-        let done = false;
-        const c = connect(i, 'hp/probe/' + randomId(6), () => {}, up => { if (up && !done) { done = true; c.close(); res(true); } });
-        setTimeout(() => { if (!done) { done = true; c.close(); res(false); } }, 6000);
+      const found = await new Promise(res => {
+        let done = false, wait, c;
+        const end = v => { if (done) return; done = true; clearTimeout(wait); clearTimeout(limit); c.close(); res(v); };
+        const limit = setTimeout(() => end(null), 8000);
+        c = connect(i, lobby, m => { if (isFresh(m)) end({ broker: i, beacon: m }); },
+          up => { if (up && !done && !wait) wait = setTimeout(() => end({ broker: i, beacon: null }), 3500); });
       });
-      if (ok) return i;
+      if (found) return found;
     }
-    throw new Error('중계 서버에 연결할 수 없어요');
+    throw new Error('중계 서버에 연결할 수 없어요. 잠시 후 다시 눌러주세요.');
   }
 
-  root.Net = { connect, pickBroker, makeKeys, sharedKey, fingerprint, seal, open, randomId };
+  root.Net = { connect, findTable, isFresh, makeKeys, sharedKey, fingerprint, seal, open, randomId };
 })(window);

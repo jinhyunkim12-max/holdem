@@ -30,6 +30,7 @@
   }
   function renderMic() {
     if (!voice) return;
+    Sound.duck(voice.on);
     $('mic').textContent = !voice.on ? '🎙 음성대화 참여' : voice.muted ? '🔇 마이크 꺼짐' : '🎙 마이크 켜짐';
     $('mic').classList.toggle('live', voice.on && !voice.muted);
     $('micInfo').textContent = voice.on ? `음성 연결 ${voice.connected}명` : '';
@@ -41,10 +42,9 @@
   };
 
   const every = (fn, ms) => timers.push(setInterval(fn, ms));
-  const parseRoom = () => {
-    const m = location.hash.match(/^#r=(\d)\.([\w-]{8,})\.([\w-]{80,})$/);
-    return m && { broker: Number(m[1]), room: m[2], hostPub: m[3] };
-  };
+  // 모두가 같은 곳에서 테이블을 찾는다 (사이트 주소마다 하나)
+  const LOBBY = 'holdem-kr/lobby/' + encodeURIComponent(location.host + location.pathname.replace(/index\.html$/, ''));
+  let session = 0; // 화면을 벗어난 뒤에 끝난 비동기 작업은 버린다
 
   // ── 딜러 로직 (방장과 연습 모드 공용) ──
   function makeDealer(game, onChange) {
@@ -99,6 +99,8 @@
     const { room, broker, keys } = saved;
     const hostId = 'host';
     const game = saved.game || Poker.createGame(saved.opts);
+    const since = saved.since || Date.now();
+    const announce = () => net.send(LOBBY, { room, pub: keys.pub, since, ts: Date.now(), started: game.handNo > 0 }, true);
     const peers = saved.peers || {}; // id -> pub
     const keyCache = {};
     const keyFor = async id => keyCache[id] || (keyCache[id] = await Net.sharedKey(keys.priv, peers[id]));
@@ -111,7 +113,7 @@
       net.send(`${topic}/p/${id}`, await Net.seal(await keyFor(id), v));
     }
     function changed() {
-      save('host', { room, broker, keys, opts: saved.opts, game, peers, running: dealer.running, at: Date.now() });
+      save('host', { room, broker, keys, since, opts: saved.opts, game, peers, running: dealer.running, at: Date.now() });
       view = Poker.view(game, hostId);
       view.running = dealer.running;
       render();
@@ -121,7 +123,6 @@
     if (saved.running) dealer.resume();
     Poker.sit(game, hostId, saved.name);
 
-    history.replaceState(null, '', location.pathname + location.search + `#r=${broker}.${room}.${keys.pub}`);
     send = a => a.type === 'start' ? dealer.start() : dealer.handle(hostId, a);
     const relay = async (to, from, data) => {
       if (peers[to]) net.send(`${topic}/p/${to}`, await Net.seal(await keyFor(to), { voice: { from, data } }));
@@ -130,7 +131,19 @@
 
     const seen = {};
     let queue = Promise.resolve();
-    net = Net.connect(broker, `${topic}/h`, msg => {
+    // 동시에 두 테이블이 생기면 한쪽이 양보한다: 게임이 시작된 쪽, 그다음 먼저 연 쪽이 남는다
+    const rival = b => {
+      if (!Net.isFresh(b) || b.room === room) return;
+      const started = game.handNo > 0;
+      const theyWin = b.started !== started ? b.started : b.since < since || (b.since === since && b.room < room);
+      if (!theyWin) return announce();
+      const name = saved.name;
+      save('host', null);
+      goHome();
+      startGuest({ broker, room: b.room, hostPub: b.pub }, name);
+    };
+    net = Net.connect(broker, [`${topic}/h`, LOBBY], (msg, from) => {
+      if (from === LOBBY) return rival(msg);
       queue = queue.then(async () => {
         if (typeof msg.pub !== 'string') return;
         const id = await Net.fingerprint(msg.pub);
@@ -152,9 +165,10 @@
           else await relay(a.to, id, a.data);
         } else dealer.handle(id, a);
       }).catch(() => {});
-    }, up => { online = up; if (up) changed(); else render(); });
+    }, up => { online = up; if (up) { announce(); changed(); } else render(); }, LOBBY);
 
     every(() => dealer.tick(), 500);
+    every(announce, 3000);
     showTable();
     changed();
   }
@@ -192,6 +206,18 @@
     every(hello, 4000);
     setupVoice(id, (to, data) => tell({ type: 'voice', to, data }));
     every(renderStatus, 2000);
+    lastSeen = Date.now();
+    let looking = false;
+    every(async () => {
+      if (looking || left || Date.now() - lastSeen < 20000 || document.hidden) return;
+      looking = true;
+      const mine = session;
+      try {
+        const found = await Net.findTable(LOBBY);
+        if (mine === session && (!found.beacon || found.beacon.room !== r.room)) { goHome(); await enter(name); }
+      } catch (e) { /* 다음에 다시 */ }
+      looking = false;
+    }, 10000);
     showTable();
     render();
   }
@@ -228,11 +254,13 @@
   }
 
   // ── 화면 ──
-  function showTable() { $('home').hidden = true; $('table').hidden = false; $('invite').hidden = mode === 'practice'; }
+  function showTable() { Sound.table(true); $('home').hidden = true; $('table').hidden = false; $('invite').hidden = mode === 'practice'; }
   function goHome(msg) {
+    session++;
     timers.forEach(clearInterval); timers = [];
     if (net) net.close();
     if (voice) voice.stop();
+    Sound.table(false); Sound.duck(false); heard = null;
     voice = null; $('mic').hidden = true; $('micInfo').textContent = '';
     net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; last = null; shownResult = 0; $('result').hidden = true; $('lastBtn').hidden = true; $('fx').innerHTML = '';
     $('table').hidden = true; $('home').hidden = false;
@@ -257,6 +285,8 @@
   function playMove(v) {
     const n = v.move ? v.move.n : 0;
     if (lastMove !== null && n > lastMove) {
+      Sound.play(v.move.allIn ? 'push' : 'bet');
+      // 콜 소리는 칩 소리 뒤에 따라 나온다
       const felt = $('felt'), [x, y] = seatXY(v.move.seat, v.me);
       const from = { x: felt.clientWidth * x / 100, y: felt.clientHeight * y / 100 };
       const k = v.move.allIn ? .62 : .45;
@@ -278,7 +308,7 @@
       const act = hand || (p.left ? '퇴장' : p.away ? '👀 구경 중' : !p.inHand && v.phase !== 'waiting' ? '✋ 다음 판부터' : p.last);
       return `<div class="seat ${cls}" style="${seatPos(i, v.me)}"><div class="box">
         <div class="cards">${i === v.me ? '' : p.cards.map(c => Guide.card(c)).join('')}</div>
-        <div class="name">${v.dealer === i ? '<span class="dealer">D</span>' : ''}${esc(p.name)}</div>
+        <div class="name">${v.dealer === i ? '<span class="dealer">D</span>' : ''}${v.phase !== 'waiting' && i === v.sbSeat ? '<span class="blind">SB</span>' : ''}${v.phase !== 'waiting' && i === v.bbSeat ? '<span class="blind big">BB</span>' : ''}${esc(p.name)}</div>
         <div>💰${p.chips}${p.buyins > 1 ? ` <small>(충전${p.buyins - 1})</small>` : ''}</div>
         <div class="act">${esc(act || '')}</div></div>
         <div class="bet">${p.bet ? '<i></i> ' + p.bet : ''}</div></div>`;
@@ -296,10 +326,12 @@
       : v.turn === v.me ? '내 차례!' : v.seats[v.turn] ? `${v.seats[v.turn].name} 차례` : '';
     $('log').innerHTML = v.log.slice().reverse().map(l => `<li>${esc(l)}</li>`).join('');
 
+    playCards(v);
     playMove(v);
     playEmote(v);
     renderResult(v);
     renderMine(v);
+    renderBlinds(v);
     renderActions(v);
     if (v.turn === v.me && v.me >= 0 && shownStep !== v.step && navigator.vibrate) { try { navigator.vibrate(120); } catch (e) { /* 미지원 */ } }
     shownStep = v.step;
@@ -320,6 +352,19 @@
       setTimeout(() => b.remove(), 3000);
     }
     lastEmote = n;
+  }
+
+  // 새 판은 섞고 돌리는 소리, 공용카드가 깔리면 뒤집는 소리
+  let heard = null;
+  function playCards(v) {
+    const now = { hand: v.handNo, board: v.board.length, did: v.did ? v.did.n : 0, over: v.phase === 'showdown' };
+    if (heard) {
+      if (now.did > heard.did && v.did.kind !== 'raise') Sound.play(v.did.kind, v.did.kind === 'call' ? .25 : 0);
+      if (now.over && !heard.over) Sound.play('win', .7);
+      if (now.hand > heard.hand) { Sound.play('shuffle'); Sound.play('deal', 1.3); }
+      else for (let i = 0; i < now.board - heard.board; i++) Sound.play('flip', i * .18);
+    }
+    heard = now;
   }
 
   // ── 승부 결과 ──
@@ -364,6 +409,16 @@
     $('lastBtn').hidden = !last;
   }
   $('lastBtn').onclick = () => last && ($('result').hidden ? showResult() : ($('result').hidden = true));
+
+  function renderBlinds(v) {
+    const role = v.phase === 'waiting' || v.me < 0 || !v.seats[v.me].inHand ? ''
+      : v.me === v.sbSeat ? `<b>나는 이번 판 스몰블라인드</b> · ${v.sb}칩을 먼저 냈어요`
+      : v.me === v.bbSeat ? `<b>나는 이번 판 빅블라인드</b> · ${v.bb}칩을 먼저 냈어요` : '';
+    $('blindInfo').innerHTML = `${role ? `<div>${role}</div>` : ''}
+      <span class="blind">SB</span> 스몰블라인드 ${v.sb}: 카드 보기 전에 먼저 내는 작은 참가비<br>
+      <span class="blind big">BB</span> 빅블라인드 ${v.bb}: 그 두 배. 첫 베팅의 기준 금액<br>
+      <small>판마다 옆자리로 돌아가요. 낸 칩은 내 베팅에 포함돼요.</small>`;
+  }
 
   function renderMine(v) {
     const p = v.seats[v.me];
@@ -453,6 +508,13 @@
     b.onclick = () => send && send({ type: 'emote', i });
     $('emotes').appendChild(b);
   });
+  const soundLabels = () => {
+    $('bgmBtn').textContent = Sound.on.bgm ? '🎵 음악 켬' : '🎵 음악 끔';
+    $('sfxBtn').textContent = Sound.on.sfx ? '🔊 효과음 켬' : '🔇 효과음 끔';
+  };
+  $('bgmBtn').onclick = () => { Sound.toggle('bgm'); soundLabels(); };
+  $('sfxBtn').onclick = () => { Sound.toggle('sfx'); soundLabels(); };
+  soundLabels();
   $('rankList').innerHTML = Guide.rankList();
   $('ranks').open = load('ranks') !== false;
   $('ranks').ontoggle = () => save('ranks', $('ranks').open);
@@ -467,38 +529,47 @@
   const showMsg = m => { $('homeMsg').textContent = m || ''; $('homeMsg').hidden = !m; };
 
   function initHome(msg) {
-    const r = parseRoom();
-    const host = load('host');
     $('name').value = load('name') || '';
     $('inapp').hidden = !/KAKAOTALK/i.test(navigator.userAgent);
-    $('createBox').hidden = !!r;
-    $('join').hidden = !r;
     showMsg(msg);
     if (!window.isSecureContext || !crypto.subtle) showMsg('https 주소로 열어야 게임할 수 있어요.');
   }
 
-  $('create').onclick = async () => {
-    const name = nameValue();
-    if (!name) return;
-    $('create').disabled = true;
-    showMsg('방 만드는 중…');
+  // 열린 테이블이 있으면 앉고, 없으면 내가 딜러가 되어 연다
+  async function enter(name) {
+    const mine = ++session;
+    $('enter').disabled = true;
+    showMsg('테이블 찾는 중…');
     try {
-      const [sb, bb] = $('blinds').value.split('/').map(Number);
-      const saved = { name, room: Net.randomId(9), broker: await Net.pickBroker(), keys: await Net.makeKeys(), opts: { startChips: Number($('chips').value), sb, bb } };
+      const found = await Net.findTable(LOBBY);
+      if (mine !== session || mode) return;
       showMsg('');
-      await startHost(saved);
+      const b = found.beacon;
+      let host = load('host');
+      if (host && Date.now() - host.at > 12 * 3600000) host = null;
+      if (b && !(host && host.room === b.room)) await startGuest({ broker: found.broker, room: b.room, hostPub: b.pub }, name);
+      else {
+        if (!host) {
+          const [sb, bb] = $('blinds').value.split('/').map(Number);
+          host = { room: Net.randomId(9), keys: await Net.makeKeys(), opts: { startChips: Number($('chips').value), sb, bb } };
+        }
+        await startHost(Object.assign(host, { name, broker: found.broker }));
+      }
     } catch (e) { showMsg(e.message); }
-    $('create').disabled = false;
-  };
-  $('join').onclick = () => { const n = nameValue(); const r = parseRoom(); if (n && r) startGuest(r, n); };
+    finally { $('enter').disabled = false; }
+  }
+  $('enter').onclick = () => { const n = nameValue(); if (n) enter(n); };
   $('learn').onclick = () => openGuide(0);
   $('help').onclick = () => openGuide(Guide.rankingPage);
   $('practice').onclick = () => startPractice(cleanName($('name').value || '나'));
   $('exit').onclick = () => {
     if (mode === 'host') {
-      if (!confirm('방장이 나가면 방이 닫혀요. 나갈까요?')) return;
+      if (!confirm('내 화면이 딜러예요. 나가면 칩이 초기화되고 새 테이블이 열려요. 나갈까요?')) return;
       save('host', null);
-      history.replaceState(null, '', location.pathname + location.search);
+      net.send(LOBBY, null, true);
+      mode = null;
+      timers.forEach(clearInterval); timers = [];
+      return void setTimeout(() => goHome(), 300);
     } else if (mode === 'guest') {
       if (!confirm('게임에서 나갈까요?')) return;
       send({ type: 'leave' });
@@ -508,7 +579,7 @@
     goHome();
   };
   $('invite').onclick = async () => {
-    const url = location.origin + location.pathname + location.hash;
+    const url = location.origin + location.pathname;
     try {
       if (navigator.share) await navigator.share({ title: '우리끼리 홀덤', text: '포커 한 판 하자 🃏', url });
       else { await navigator.clipboard.writeText(url); alert('링크를 복사했어요. 카톡에 붙여넣으세요.'); }
@@ -517,14 +588,11 @@
     }
   };
 
-  // 방장이 새로고침하거나 다시 들어오면 게임을 이어간다
+  // 딜러였던 사람이 새로고침하면 바로 이어간다
   (function boot() {
+    history.replaceState(null, '', location.pathname + location.search);
     initHome();
-    const host = load('host');
-    const r = parseRoom();
-    if (host && Date.now() - host.at < 12 * 3600000 && (!r || r.room === host.room)) {
-      host.name = load('name') || '방장';
-      startHost(host);
-    }
+    const host = load('host'), name = load('name');
+    if (host && name && Date.now() - host.at < 12 * 3600000) enter(name);
   })();
 })();

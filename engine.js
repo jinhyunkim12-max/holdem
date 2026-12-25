@@ -173,6 +173,7 @@
     const sbSeat = players.length === 2 ? g.dealer : nextSeat(g, g.dealer, playing);
     const bbSeat = nextSeat(g, sbSeat, playing);
     g.seats.forEach(p => { if (playing(p)) p.cards = [g.deck.pop(), g.deck.pop()]; });
+    g.sbSeat = sbSeat; g.bbSeat = bbSeat;
     put(g.seats[sbSeat], g.opts.sb); g.seats[sbSeat].last = '스몰블라인드';
     put(g.seats[bbSeat], g.opts.bb); g.seats[bbSeat].last = '빅블라인드';
     g.currentBet = g.opts.bb;
@@ -227,6 +228,8 @@
     } else return false;
     p.acted = true;
     g.step++;
+    const kind = type === 'call' && l.check ? 'check' : type;
+    g.did = { n: (g.did ? g.did.n : 0) + 1, kind };
     if (before > p.chips) g.move = { n: g.step, seat: s, amount: before - p.chips, allIn: p.allIn };
     log(g, `${p.name}: ${p.last}${type === 'call' && !l.check ? ' ' + l.toCall : ''}`);
     progress(g, s);
@@ -321,8 +324,8 @@
     const reveal = g.phase === 'showdown' && g.result && g.result.showdown;
     return {
       phase: g.phase, handNo: g.handNo, step: g.step, dealer: g.dealer, turn: g.turn,
-      move: g.move || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
-      sb: g.opts.sb, bb: g.opts.bb, result: g.result, log: g.log.slice(-8),
+      move: g.move || null, did: g.did || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
+      sb: g.opts.sb, bb: g.opts.bb, sbSeat: g.sbSeat, bbSeat: g.bbSeat, result: g.result, log: g.log.slice(-8),
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {
         id: p.id, name: p.name, chips: p.chips, bet: p.bet, inHand: p.inHand, folded: p.folded, allIn: p.allIn,

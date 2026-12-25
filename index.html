@@ -14,15 +14,15 @@
   <p class="sub">친구들끼리 치는 텍사스 홀덤 · 2~8명 · 게임칩 전용</p>
   <p id="inapp" class="notice" hidden>카톡 안에서 열었다면, 화면이 자꾸 끊길 때 메뉴에서 <b>다른 브라우저로 열기</b>를 눌러주세요.</p>
   <label>닉네임<input id="name" maxlength="8" placeholder="예: 진현" autocomplete="off"></label>
-  <div id="createBox">
+  <button id="enter" class="primary">입장하기</button>
+  <p class="hint">닉네임만 적고 들어오면 돼요. 가장 먼저 들어온 사람의 화면이 딜러 역할을 하니, 게임하는 동안 닫지 말아주세요.</p>
+  <details>
+    <summary>게임 설정 (처음 들어오는 사람 것만 적용)</summary>
     <div class="row">
       <label>시작 칩<select id="chips"><option>500</option><option selected>1000</option><option>3000</option></select></label>
       <label>블라인드<select id="blinds"><option value="5/10" selected>5 / 10</option><option value="10/20">10 / 20</option><option value="25/50">25 / 50</option></select></label>
     </div>
-    <button id="create" class="primary">방 만들기</button>
-    <p class="hint">방을 만든 사람이 딜러 역할을 해요. 게임하는 동안 이 화면을 닫지 말아주세요.</p>
-  </div>
-  <button id="join" class="primary" hidden>게임 참가하기</button>
+  </details>
   <div class="row">
     <button id="learn">📖 룰 배우기 (3분)</button>
     <button id="practice">🤖 연습하기</button>
@@ -34,7 +34,7 @@
   <header>
     <button id="exit">나가기</button>
     <span id="status"></span>
-    <button id="invite">초대 링크</button>
+    <button id="invite">주소 공유</button>
     <button id="help">도움말</button>
   </header>
   <section id="felt">
@@ -51,6 +51,7 @@
   <section id="mine">
     <div id="myCards"></div>
     <div id="side">
+      <div id="sounds"><button id="bgmBtn"></button><button id="sfxBtn"></button></div>
       <button id="mic" hidden>🎙 음성대화 참여</button>
       <div id="micInfo"></div>
       <button id="lastBtn" hidden>🏆 지난 판 보기</button>
@@ -59,6 +60,7 @@
   </section>
   <section id="actions"></section>
   <section id="emotes"></section>
+  <div id="blindInfo"></div>
   <details id="ranks" open><summary>족보 순서 (1이 가장 셈) <span></span></summary><ol id="rankList"></ol></details>
   <details><summary>진행 기록</summary><ul id="log"></ul></details>
 </main>
@@ -78,6 +80,7 @@
 <script src="guide.js"></script>
 <script src="voice.js"></script>
 <script src="fx.js"></script>
+<script src="sound.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

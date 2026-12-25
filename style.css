@@ -9,7 +9,7 @@ input, select { width: 100%; margin-top: 4px; padding: 12px; font-size: 16px; bo
 button { padding: 11px 14px; font-size: 15px; border-radius: 10px; border: 1px solid #456a59; background: #1c3b2d; color: inherit; cursor: pointer; }
 button.primary { background: #e7b84b; border-color: #e7b84b; color: #221a05; font-weight: 700; }
 button:disabled { opacity: .4; }
-#home > button, #createBox > button { width: 100%; margin-top: 8px; }
+#home > button { width: 100%; margin-top: 8px; }
 .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .row > button { flex: 1; }
 .notice { background: #3a2f10; border-radius: 10px; padding: 10px; font-size: 14px; }
@@ -142,3 +142,9 @@ select option { background: #14291f; }
 #result small { display: block; color: #9db3a8; }
 #result button { width: 100%; margin-top: 8px; }
 #lastBtn { font-size: 12px; padding: 7px 10px; border-radius: 999px; }
+#sounds { display: flex; gap: 4px; }
+#sounds button { font-size: 11px; padding: 6px 8px; border-radius: 999px; white-space: nowrap; }
+.blind { display: inline-block; margin-right: 2px; padding: 0 4px; border-radius: 6px; background: #4da3ff; color: #04203f; font-size: 9px; font-weight: 800; vertical-align: 1px; }
+.blind.big { background: #ffb14d; color: #3a1f00; }
+#blindInfo { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: #ffffff0d; font-size: 12px; line-height: 1.6; color: #cfe0d6; }
+#blindInfo small { color: #9db3a8; }
