@@ -740,7 +740,7 @@
   $('invite').onclick = async () => {
     const url = location.origin + location.pathname;
     try {
-      if (navigator.share) await navigator.share({ title: '우리끼리 홀덤', text: '포커 한 판 하자 🃏', url });
+      if (navigator.share) await navigator.share({ title: '한판 홀덤', text: '포커 한 판 하자 🃏', url });
       else { await navigator.clipboard.writeText(url); alert('링크를 복사했어요. 카톡에 붙여넣으세요.'); }
     } catch (e) {
       if (e.name !== 'AbortError') prompt('이 링크를 복사해서 카톡에 보내세요', url);
