@@ -142,7 +142,7 @@
       Object.keys(peers).forEach(push);
     }
     const dealer = makeDealer(game, changed);
-    Poker.sit(game, hostId, saved.name);
+    Poker.sit(game, hostId, saved.name, myChar());
 
     send = a => a.type === 'start' ? dealer.start() : dealer.handle(hostId, a);
     const relay = async (to, from, data) => {
@@ -187,8 +187,8 @@
           const before = Poker.seatOf(game, id);
           const p = before >= 0 && game.seats[before];
           if (p && p.gone) { p.gone = false; p.away = false; changed(); }
-          if (!p || p.left || p.name !== cleanName(a.name)) {
-            if (Poker.sit(game, id, cleanName(a.name)) < 0) return net.send(`${topic}/p/${id}`, await Net.seal(key, { full: true }));
+          if (!p || p.left || p.name !== cleanName(a.name) || p.char !== Avatars.index(a.char)) {
+            if (Poker.sit(game, id, cleanName(a.name), Avatars.index(a.char)) < 0) return net.send(`${topic}/p/${id}`, await Net.seal(key, { full: true }));
             changed();
           } else await push(id);
         } else if (a.type === 'voice') {
@@ -221,7 +221,7 @@
     }).catch(() => {});
     send = tell;
     let left = false, hostLeft = false;
-    const hello = () => { if (!left) tell({ type: 'hello', name }); };
+    const hello = () => { if (!left) tell({ type: 'hello', name, char: myChar() }); };
     let lastStep = '';
     net = Net.connect(r.broker, `${topic}/p/${id}`, async msg => {
       try {
@@ -273,8 +273,8 @@
     mode = 'practice';
     const game = Poker.createGame({ startChips: 1000, sb: 5, bb: 10 });
     const bots = [['bot1', '봇 민수'], ['bot2', '봇 지영'], ['bot3', '봇 태호']];
-    Poker.sit(game, 'me', name);
-    bots.forEach(([id, n]) => Poker.sit(game, id, n));
+    Poker.sit(game, 'me', name, myChar());
+    bots.forEach(([id, n], i) => Poker.sit(game, id, n, (myChar() + i + 1) % Avatars.count));
     const dealer = makeDealer(game, () => { view = Poker.view(game, 'me'); view.running = dealer.running; render(); });
     send = a => a.type === 'start' ? dealer.start() : dealer.handle('me', a);
     let botStep = -1, botAt = 0;
@@ -349,10 +349,10 @@
     const winners = over && v.result ? v.result.winners.map(w => w.seat) : [];
     $('seats').innerHTML = v.seats.map((p, i) => {
       if (!p) return '';
-      const cls = [v.turn === i && 'turn', (p.folded || (!p.inHand && v.phase !== 'waiting')) && 'folded', winners.includes(i) && 'win'].filter(Boolean).join(' ');
+      const cls = [i === v.me && 'me', v.turn === i && 'turn', (p.folded || (!p.inHand && v.phase !== 'waiting')) && 'folded', winners.includes(i) && 'win'].filter(Boolean).join(' ');
       const hand = over && v.result.hands[i];
       const act = hand || (p.left ? '퇴장' : p.away ? '👀 구경 중' : !p.inHand && v.phase !== 'waiting' ? '✋ 다음 판부터' : p.last);
-      return `<div class="seat ${cls}" style="${seatPos(i, v.me)}"><div class="box">
+      return `<div class="seat ${cls}" style="${seatPos(i, v.me)}"><div class="box">${Avatars.svg(p.char)}
         <div class="cards">${i === v.me ? '' : p.cards.map(c => Guide.card(c)).join('')}</div>
         <div class="name">${v.dealer === i ? '<span class="dealer">D</span>' : ''}${v.phase !== 'waiting' && i === v.sbSeat ? '<span class="blind">SB</span>' : ''}${v.phase !== 'waiting' && i === v.bbSeat ? '<span class="blind big">BB</span>' : ''}${esc(p.name)}</div>
         <div>💰${p.chips}${p.buyins > 1 ? ` <small>(충전${p.buyins - 1})</small>` : ''}</div>
@@ -577,6 +577,17 @@
   $('ranks').ontoggle = () => save('ranks', $('ranks').open);
 
   // ── 첫 화면 ──
+  const myChar = () => Avatars.index(load('char'));
+  function renderChars() {
+    $('chars').innerHTML = Avatars.names.map((n, i) =>
+      `<button type="button" data-char="${i}" aria-pressed="${i === myChar()}">${Avatars.svg(i)}<span>${n}</span></button>`).join('');
+  }
+  $('chars').onclick = e => {
+    const b = e.target.closest('[data-char]');
+    if (!b) return;
+    save('char', Number(b.dataset.char));
+    renderChars();
+  };
   const nameValue = () => {
     const n = $('name').value.trim();
     if (!n) { $('name').focus(); showMsg('닉네임을 먼저 적어주세요.'); return null; }
@@ -587,6 +598,7 @@
 
   function initHome(msg) {
     $('name').value = load('name') || '';
+    renderChars();
     $('inapp').hidden = !/KAKAOTALK/i.test(navigator.userAgent);
     showMsg(msg);
     if (!window.isSecureContext || !crypto.subtle) showMsg('https 주소로 열어야 게임할 수 있어요.');

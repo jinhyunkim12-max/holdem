@@ -152,3 +152,11 @@ select option { background: #14291f; }
 .bustBox { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; background: #000a; border-radius: 18px; }
 .bustBox svg { width: 190px; }
 .bustBox p { margin: 10px 16px 0; padding: 10px 14px; border-radius: 14px; background: #7a1420ee; border: 1px solid #ff9aa6; font-weight: 800; font-size: 15px; text-align: center; word-break: keep-all; }
+.pick { margin: 6px 0; font-size: 14px; }
+#chars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#chars button { padding: 7px 4px; font-size: 12px; }
+#chars .avatar { display: block; width: 46px; height: 46px; margin: 0 auto 3px; }
+#chars button[aria-pressed="true"] { border: 2px solid #ffd45a; box-shadow: 0 0 12px #ffd45a88; }
+.seat .box { position: relative; }
+.seat .box > .avatar { position: absolute; left: -7px; top: -11px; width: 30px; height: 30px; filter: drop-shadow(0 2px 3px #000a); }
+.seat.me .box > .avatar { left: -26px; top: 4px; }

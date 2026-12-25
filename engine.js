@@ -104,12 +104,12 @@
   }
   const seatOf = (g, id) => g.seats.findIndex(p => p && p.id === id);
 
-  function sit(g, id, name) {
+  function sit(g, id, name, char = 0) {
     let s = seatOf(g, id);
-    if (s >= 0) { g.seats[s].name = name; g.seats[s].left = false; return s; }
+    if (s >= 0) { g.seats[s].name = name; g.seats[s].char = char; g.seats[s].left = false; return s; }
     s = g.seats.findIndex(p => !p);
     if (s < 0) return -1;
-    g.seats[s] = { id, name, chips: g.opts.startChips, cards: [], bet: 0, total: 0, inHand: false,
+    g.seats[s] = { id, name, char, chips: g.opts.startChips, cards: [], bet: 0, total: 0, inHand: false,
       folded: false, allIn: false, acted: false, raiseLocked: false, left: false, away: g.handNo > 0, buyins: 1, last: '' };
     log(g, `${name} 님 입장`);
     return s;
@@ -149,7 +149,7 @@
     v.seats.forEach((q, i) => {
       if (!q || q.left || (hostLeft && q.id === v.host)) return;
       const lost = q.id === v.host;
-      g.seats[i] = { id: q.id, name: q.name, chips: q.chips + q.total, cards: [], bet: 0, total: 0, inHand: false, folded: false,
+      g.seats[i] = { id: q.id, name: q.name, char: q.char, chips: q.chips + q.total, cards: [], bet: 0, total: 0, inHand: false, folded: false,
         allIn: false, acted: false, raiseLocked: false, left: false, away: lost || q.away, gone: lost, buyins: q.buyins, last: '' };
     });
     g.handNo = v.handNo; g.dealer = v.dealer; g.step = v.step + 1000;
@@ -357,7 +357,7 @@
       sb: g.opts.sb, bb: g.opts.bb, startChips: g.opts.startChips, sbSeat: g.sbSeat, bbSeat: g.bbSeat, result: g.result, log: g.log.slice(-8),
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {
-        id: p.id, name: p.name, chips: p.chips, total: p.total, bet: p.bet, inHand: p.inHand, folded: p.folded, allIn: p.allIn,
+        id: p.id, name: p.name, char: p.char, chips: p.chips, total: p.total, bet: p.bet, inHand: p.inHand, folded: p.folded, allIn: p.allIn,
         last: p.last, left: p.left, away: p.away, buyins: p.buyins,
         cards: i === me || (reveal && inHand(p)) ? p.cards : (p.inHand && !p.folded ? ['??', '??'] : [])
       })
