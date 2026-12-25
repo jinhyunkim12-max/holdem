@@ -64,5 +64,37 @@
     setTimeout(() => pile.remove(), stay + 320);
   }
 
-  root.Fx = { bet, stacks };
+  // 직접 그린 경비원 둘이 칩을 다 잃은 사람을 끌고 나간다
+  const guard = x => `<g transform="translate(${x} 0)" stroke="#111" stroke-width="2" stroke-linejoin="round">
+    <path d="M14 112 L18 140 L28 140 L30 118 L32 140 L42 140 L46 112Z" fill="#1b1d24"/>
+    <path d="M8 62 Q10 50 30 50 Q50 50 52 62 L48 114 L12 114Z" fill="#2a2d38"/>
+    <path d="M24 52 L30 66 L36 52Z" fill="#fff"/><path d="M28 56 L32 56 L34 82 L30 88 L26 82Z" fill="#b3202f"/>
+    <circle cx="30" cy="32" r="17" fill="#e9b98f"/>
+    <path d="M12 26 Q14 10 30 10 Q46 10 48 26 Q30 18 12 26Z" fill="#1b1d24"/>
+    <path d="M17 29 L29 29 L28 36 L19 36Z M31 29 L43 29 L41 36 L32 36Z M29 31 L31 31" fill="#0a0a0c"/>
+    <path d="M24 43 L36 43" fill="none"/></g>`;
+  const PERSON = `<g stroke="#111" stroke-width="2" stroke-linejoin="round">
+    <path d="M70 120 L62 142 L72 142 L80 124 L90 142 L100 142 L92 120Z" fill="#345"/>
+    <path d="M66 76 Q68 66 81 66 Q94 66 96 76 L93 122 L69 122Z" fill="#4da3ff"/>
+    <path d="M68 76 L46 62 M94 76 L116 62" fill="none" stroke="#e9b98f" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="81" cy="50" r="15" fill="#f4cba4"/>
+    <path d="M73 45 L78 50 M78 45 L73 50 M84 45 L89 50 M89 45 L84 50" fill="none"/>
+    <ellipse cx="81" cy="58" rx="4" ry="3" fill="#7a2b2b"/></g>`;
+
+  function bust(layer, names) {
+    layer.innerHTML = '';
+    const box = el(layer, 'bustBox', `<svg viewBox="0 0 162 146" aria-hidden="true">${PERSON}${guard(0)}${guard(102)}</svg>
+      <p></p>`);
+    box.querySelector('p').textContent = `${names.join(', ')}님이 돈을 다 잃어서 판에서 제외됐습니다`;
+    const art = box.querySelector('svg');
+    if (art.animate) {
+      // 들어와서 → 붙잡고 버둥거리다 → 왼쪽으로 끌고 나간다
+      const at = (x, r = 0, offset) => ({ transform: `translateX(${x}%) rotate(${r}deg)`, offset });
+      art.animate([at(140, 0, 0), at(0, 0, .18), at(0, -4, .26), at(0, 4, .34), at(0, -4, .42), at(0, 4, .5), at(-10, -6, .62), at(-180, -8, 1)],
+        { duration: 5000, fill: 'forwards' });
+    }
+    setTimeout(() => box.remove(), 5000);
+  }
+
+  root.Fx = { bet, bust, stacks };
 })(window);

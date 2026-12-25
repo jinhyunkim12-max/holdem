@@ -148,3 +148,7 @@ select option { background: #14291f; }
 .blind.big { background: #ffb14d; color: #3a1f00; }
 #blindInfo { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: #ffffff0d; font-size: 12px; line-height: 1.6; color: #cfe0d6; }
 #blindInfo small { color: #9db3a8; }
+#bust { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+.bustBox { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; background: #000a; border-radius: 18px; }
+.bustBox svg { width: 190px; }
+.bustBox p { margin: 10px 16px 0; padding: 10px 14px; border-radius: 14px; background: #7a1420ee; border: 1px solid #ff9aa6; font-weight: 800; font-size: 15px; text-align: center; word-break: keep-all; }

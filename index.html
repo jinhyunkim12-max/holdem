@@ -15,7 +15,7 @@
   <p id="inapp" class="notice" hidden>카톡 안에서 열었다면, 화면이 자꾸 끊길 때 메뉴에서 <b>다른 브라우저로 열기</b>를 눌러주세요.</p>
   <label>닉네임<input id="name" maxlength="8" placeholder="예: 진현" autocomplete="off"></label>
   <button id="enter" class="primary">입장하기</button>
-  <p class="hint">닉네임만 적고 들어오면 돼요. 가장 먼저 들어온 사람의 화면이 딜러 역할을 하니, 게임하는 동안 닫지 말아주세요.</p>
+  <p class="hint">닉네임만 적고 들어오면 돼요. 2명 이상이면 계속할 수 있어요. 누가 나가도 게임은 이어져요.</p>
   <details>
     <summary>게임 설정 (처음 들어오는 사람 것만 적용)</summary>
     <div class="row">
@@ -41,8 +41,9 @@
     <div id="seats"></div>
     <div id="fx"></div>
     <div id="result" hidden></div>
+    <div id="bust"></div>
     <div id="center">
-      <img id="dealerArt" src="dealer.jpg" alt="딜러" width="260" height="300">
+      <img id="dealerArt" src="dealer.jpg?2" alt="딜러" width="260" height="300">
       <div id="pot"></div>
       <div id="board"></div>
       <div id="message"></div>

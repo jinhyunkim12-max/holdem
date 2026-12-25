@@ -130,6 +130,33 @@
     } else g.seats[s] = null;
   }
 
+  // 연결이 끊긴 사람은 폴드시키고 구경 상태로 둔다 (자리와 칩은 유지)
+  function sitOut(g, id) {
+    const s = seatOf(g, id);
+    const p = g.seats[s];
+    if (!p) return;
+    p.away = true; p.gone = true;
+    log(g, `${p.name} 님 연결 끊김`);
+    if (p.inHand && !p.folded && !p.allIn && g.phase !== 'showdown' && g.phase !== 'waiting') {
+      p.folded = true; p.last = '폴드';
+      if (g.seats.filter(inHand).length === 1 || g.turn === s || g.seats.filter(canAct).every(q => q.acted && q.bet === g.currentBet)) progress(g, s);
+    }
+  }
+
+  // 딜러가 사라졌을 때, 남은 사람이 보던 화면으로 테이블을 다시 차린다. 하던 판은 낸 칩을 돌려준다.
+  function restore(v, hostLeft) {
+    const g = createGame({ startChips: v.startChips, sb: v.sb, bb: v.bb });
+    v.seats.forEach((q, i) => {
+      if (!q || q.left || (hostLeft && q.id === v.host)) return;
+      const lost = q.id === v.host;
+      g.seats[i] = { id: q.id, name: q.name, chips: q.chips + q.total, cards: [], bet: 0, total: 0, inHand: false, folded: false,
+        allIn: false, acted: false, raiseLocked: false, left: false, away: lost || q.away, gone: lost, buyins: q.buyins, last: '' };
+    });
+    g.handNo = v.handNo; g.dealer = v.dealer; g.step = v.step + 1000;
+    log(g, '딜러가 바뀌었어요. 낸 칩은 돌려드려요');
+    return g;
+  }
+
   function raiseHand(g, id) {
     const p = g.seats[seatOf(g, id)];
     if (!p || !p.away) return false;
@@ -314,6 +341,8 @@
       hands: Object.fromEntries(Object.entries(hands).map(([i, h]) => [i, h.name]))
     };
     lines.forEach(w => log(g, `🏆 ${w.name} +${w.amount}${w.hand ? ' (' + w.hand + ')' : ''}`));
+    const broke = g.seats.filter(p => p && p.inHand && p.chips === 0).map(p => p.name);
+    if (broke.length) g.bust = { n: (g.bust ? g.bust.n : 0) + 1, names: broke };
     g.seats.forEach(p => { if (p) { p.bet = 0; p.total = 0; } });
     g.phase = 'showdown'; g.turn = -1; g.step++;
   }
@@ -324,16 +353,16 @@
     const reveal = g.phase === 'showdown' && g.result && g.result.showdown;
     return {
       phase: g.phase, handNo: g.handNo, step: g.step, dealer: g.dealer, turn: g.turn,
-      move: g.move || null, did: g.did || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
-      sb: g.opts.sb, bb: g.opts.bb, sbSeat: g.sbSeat, bbSeat: g.bbSeat, result: g.result, log: g.log.slice(-8),
+      move: g.move || null, did: g.did || null, bust: g.bust || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
+      sb: g.opts.sb, bb: g.opts.bb, startChips: g.opts.startChips, sbSeat: g.sbSeat, bbSeat: g.bbSeat, result: g.result, log: g.log.slice(-8),
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {
-        id: p.id, name: p.name, chips: p.chips, bet: p.bet, inHand: p.inHand, folded: p.folded, allIn: p.allIn,
+        id: p.id, name: p.name, chips: p.chips, total: p.total, bet: p.bet, inHand: p.inHand, folded: p.folded, allIn: p.allIn,
         last: p.last, left: p.left, away: p.away, buyins: p.buyins,
         cards: i === me || (reveal && inHand(p)) ? p.cards : (p.inHand && !p.folded ? ['??', '??'] : [])
       })
     };
   }
 
-  root.Poker = { createGame, sit, leave, rebuy, raiseHand, startHand, act, legal, view, best, compare, seatOf, MAX_SEATS, NAMES };
+  root.Poker = { createGame, sit, leave, sitOut, restore, rebuy, raiseHand, startHand, act, legal, view, best, compare, seatOf, MAX_SEATS, NAMES };
 })(window);
