@@ -193,6 +193,7 @@
     const l = s >= 0 && legal(g, s);
     if (!l) return false;
     const p = g.seats[s];
+    const before = p.chips;
     if (type === 'fold') { p.folded = true; p.last = '폴드'; }
     else if (type === 'check') { if (!l.check) return false; p.last = '체크'; }
     else if (type === 'call') {
@@ -218,6 +219,7 @@
     } else return false;
     p.acted = true;
     g.step++;
+    if (before > p.chips) g.move = { n: g.step, seat: s, amount: before - p.chips, allIn: p.allIn };
     log(g, `${p.name}: ${p.last}${type === 'call' && !l.check ? ' ' + l.toCall : ''}`);
     progress(g, s);
     return true;
@@ -302,7 +304,7 @@
     const reveal = g.phase === 'showdown' && g.result && g.result.showdown;
     return {
       phase: g.phase, handNo: g.handNo, step: g.step, dealer: g.dealer, turn: g.turn,
-      board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
+      move: g.move || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
       sb: g.opts.sb, bb: g.opts.bb, result: g.result, log: g.log.slice(-8),
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {

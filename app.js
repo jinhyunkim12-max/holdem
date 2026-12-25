@@ -15,7 +15,7 @@
   let send = null;   // 내 행동을 전달하는 함수
   let net = null, timers = [];
   let online = true, lastSeen = 0, raiseOpen = false, shownStep = -1;
-  let voice = null;
+  let voice = null, lastMove = null;
 
   // ── 음성대화 ──
   function setupVoice(myId, signal) {
@@ -224,7 +224,7 @@
     if (net) net.close();
     if (voice) voice.stop();
     voice = null; $('mic').hidden = true; $('micInfo').textContent = '';
-    net = null; view = null; mode = null; shownStep = -1;
+    net = null; view = null; mode = null; shownStep = -1; lastMove = null; $('fx').innerHTML = '';
     $('table').hidden = true; $('home').hidden = false;
     initHome(msg);
   }
@@ -236,10 +236,24 @@
     $('status').textContent = t;
   }
 
-  function seatPos(i, me) {
+  function seatXY(i, me) {
     const k = (i - (me < 0 ? 0 : me) + 8) % 8; // 내 자리를 항상 아래로
-    const P = [[50, 92], [13, 76], [11, 49], [14, 21], [50, 7], [86, 21], [89, 49], [87, 76]];
-    return `left:${P[k][0]}%;top:${P[k][1]}%`;
+    const P = [[50, 92], [13, 76], [11, 49], [14, 21], [50, 11], [86, 21], [89, 49], [87, 76]];
+    return P[k];
+  }
+  const seatPos = (i, me) => { const [x, y] = seatXY(i, me); return `left:${x}%;top:${y}%`; };
+
+  // 새로 들어온 베팅이 있으면 손이 칩을 놓는다
+  function playMove(v) {
+    const n = v.move ? v.move.n : 0;
+    if (lastMove !== null && n > lastMove) {
+      const felt = $('felt'), [x, y] = seatXY(v.move.seat, v.me);
+      const from = { x: felt.clientWidth * x / 100, y: felt.clientHeight * y / 100 };
+      const k = v.move.allIn ? .62 : .45;
+      const to = { x: from.x + (felt.clientWidth / 2 - from.x) * k, y: from.y + (felt.clientHeight / 2 - from.y) * k };
+      Fx.bet($('fx'), from, to, v.move.amount, v.move.allIn);
+    }
+    lastMove = n;
   }
 
   function render() {
@@ -257,7 +271,7 @@
         <div class="name">${v.dealer === i ? '<span class="dealer">D</span>' : ''}${esc(p.name)}</div>
         <div>💰${p.chips}${p.buyins > 1 ? ` <small>(충전${p.buyins - 1})</small>` : ''}</div>
         <div class="act">${esc(act || '')}</div></div>
-        <div class="bet">${p.bet ? '● ' + p.bet : ''}</div></div>`;
+        <div class="bet">${p.bet ? '<i></i> ' + p.bet : ''}</div></div>`;
     }).join('');
 
     const count = v.seats.filter(Boolean).length;
@@ -269,6 +283,7 @@
       : v.turn === v.me ? '내 차례!' : v.seats[v.turn] ? `${v.seats[v.turn].name} 차례` : '';
     $('log').innerHTML = v.log.slice().reverse().map(l => `<li>${esc(l)}</li>`).join('');
 
+    playMove(v);
     renderMine(v);
     renderActions(v);
     if (v.turn === v.me && v.me >= 0 && shownStep !== v.step && navigator.vibrate) { try { navigator.vibrate(120); } catch (e) { /* 미지원 */ } }

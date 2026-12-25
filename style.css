@@ -18,7 +18,7 @@ button:disabled { opacity: .4; }
 header { display: flex; gap: 6px; align-items: center; }
 header button { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
 #status { flex: 1; min-width: 0; text-align: center; font-size: 11px; color: #9db3a8; }
-#felt { position: relative; height: min(47vh, 500px); min-height: 360px; margin-top: 6px; }
+#felt { position: relative; overflow: hidden; height: min(47vh, 500px); min-height: 390px; margin-top: 6px; }
 #felt::before { content: ""; position: absolute; inset: 34px 30px; border-radius: 45% / 30%; background: radial-gradient(#1f7350, #135038); border: 8px solid #5a3a22; }
 .seat { position: absolute; width: 92px; transform: translate(-50%, -50%); text-align: center; font-size: 12px; z-index: 2; }
 .seat .box { background: #0f231b; border: 2px solid #35594a; border-radius: 10px; padding: 3px; }
@@ -29,8 +29,19 @@ header button { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
 .seat .act { color: #ffd45a; min-height: 15px; font-size: 11px; }
 .seat .cards { display: flex; justify-content: center; gap: 2px; height: 37px; }
 .seat .bet { color: #bfe3ff; min-height: 15px; font-size: 11px; }
+.seat .bet i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #c8102e; border: 2px dashed #fff; vertical-align: -1px; }
+#fx { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.fxPile, .fxHand { position: absolute; left: 0; top: 0; }
+.fxHand { width: 48px; filter: drop-shadow(0 4px 4px #0008); }
+.fxHand svg { display: block; width: 100%; }
+.chips { display: flex; align-items: flex-end; gap: 2px; }
+.chips .col { display: flex; flex-direction: column-reverse; }
+.chips i { display: block; width: 17px; height: 8px; margin-top: -3px; border-radius: 50%; border: 1.5px dashed #fff; box-shadow: 0 2px 0 #0007; }
+.fxPile.all .chips i { width: 20px; height: 9px; }
+.fxShout { position: absolute; left: 50%; top: 30%; white-space: nowrap; font-size: 30px; font-weight: 900; color: #ffd45a; text-shadow: 0 0 10px #c8102e, 0 3px 0 #000; }
 .dealer { background: #fff; color: #000; border-radius: 50%; padding: 0 4px; font-size: 10px; margin-right: 2px; }
-#center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 200px; text-align: center; z-index: 1; }
+#center { position: absolute; left: 50%; top: 51%; transform: translate(-50%, -50%); width: 200px; text-align: center; z-index: 1; }
+#dealerArt { display: block; width: 86px; margin: 0 auto 2px; }
 #pot { font-weight: 700; margin-bottom: 4px; }
 #board { display: flex; justify-content: center; gap: 3px; min-height: 53px; }
 #message { font-size: 13px; margin-top: 4px; white-space: pre-line; }
