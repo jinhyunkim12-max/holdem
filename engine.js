@@ -297,8 +297,17 @@
       p.chips += amt;
       return { seat: Number(i), name: p.name, amount: amt, hand: hands[i] ? hands[i].name : '', cards: hands[i] ? hands[i].cards : [] };
     });
+    // 승부에 참여한 사람들의 패 (센 순서). 족보를 이루는 카드가 앞에 오게 정렬한다.
+    const table = Object.entries(hands).map(([i, h]) => {
+      const p = g.seats[i];
+      const count = c => h.cards.filter(d => d[0] === c[0]).length;
+      const wheel = (h.score[0] === 4 || h.score[0] === 8) && h.score[1] === 5;
+      const v = c => wheel && c[0] === 'A' ? 1 : val(c);
+      return { seat: Number(i), name: p.name, hand: h.name, score: h.score, hole: p.cards,
+        cards: h.cards.slice().sort((a, b) => count(b) - count(a) || v(b) - v(a)), amount: winners[i] || 0 };
+    }).sort((a, b) => compare(b.score, a.score));
     g.result = {
-      pot: total, winners: lines, showdown: alive.length > 1,
+      table, board: g.board.slice(), pot: total, winners: lines, showdown: alive.length > 1,
       hands: Object.fromEntries(Object.entries(hands).map(([i, h]) => [i, h.name]))
     };
     lines.forEach(w => log(g, `🏆 ${w.name} +${w.amount}${w.hand ? ' (' + w.hand + ')' : ''}`));

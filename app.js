@@ -1,7 +1,7 @@
 // 화면과 진행: 방장(딜러), 참가자, 연습 모드
 (function () {
   const $ = id => document.getElementById(id);
-  const TURN_MS = 60000, NEXT_MS = 9000;
+  const TURN_MS = 60000, SHOW_MS = 14000, FOLD_MS = 7000; // 승부를 본 판은 결과를 읽을 시간을 더 준다
   // ?u=2 처럼 붙이면 한 브라우저에서 다른 사람으로 시험할 수 있다
   const NS = 'holdem' + (new URLSearchParams(location.search).get('u') || '') + ':';
   const load = k => { try { return JSON.parse(localStorage.getItem(NS + k)); } catch (e) { return null; } };
@@ -86,7 +86,7 @@
           }
         } else if (game.phase === 'showdown' && running) {
           if (endKey !== game.handNo) { endKey = game.handNo; endAt = now; }
-          else if (now - endAt > NEXT_MS) { if (!Poker.startHand(game)) running = false; onChange(); }
+          else if (now - endAt > (game.result.showdown ? SHOW_MS : FOLD_MS)) { if (!Poker.startHand(game)) running = false; onChange(); }
         }
       }
     };
@@ -234,7 +234,7 @@
     if (net) net.close();
     if (voice) voice.stop();
     voice = null; $('mic').hidden = true; $('micInfo').textContent = '';
-    net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; $('fx').innerHTML = '';
+    net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; last = null; shownResult = 0; $('result').hidden = true; $('lastBtn').hidden = true; $('fx').innerHTML = '';
     $('table').hidden = true; $('home').hidden = false;
     initHome(msg);
   }
@@ -298,6 +298,7 @@
 
     playMove(v);
     playEmote(v);
+    renderResult(v);
     renderMine(v);
     renderActions(v);
     if (v.turn === v.me && v.me >= 0 && shownStep !== v.step && navigator.vibrate) { try { navigator.vibrate(120); } catch (e) { /* 미지원 */ } }
@@ -320,6 +321,49 @@
     }
     lastEmote = n;
   }
+
+  // ── 승부 결과 ──
+  let last = null, shownResult = 0;
+  const num = n => ({ 14: 'A', 13: 'K', 12: 'Q', 11: 'J' })[n] || String(n);
+  const subject = hand => hand + (hand === '트리플' ? '이' : '가');
+  function reason(table) {
+    const top = table[0];
+    const next = table.find(t => Poker.compare(top.score, t.score) !== 0);
+    if (!next) return '패가 똑같아서 나눠 가졌어요.';
+    if (top.hand !== next.hand) return `${subject(top.hand)} ${next.hand}보다 높은 족보예요.`;
+    const i = top.score.findIndex((x, k) => k > 0 && x !== next.score[k]);
+    return `둘 다 ${top.hand}지만 숫자에서 갈렸어요: ${num(top.score[i])} > ${num(next.score[i])}`;
+  }
+  function resultHtml(r) {
+    const title = r.winners.map(w => `🏆 ${esc(w.name)} 승! +${w.amount}`).join('<br>');
+    if (!r.showdown) return `<h3>${title}</h3><p>다른 사람이 모두 폴드해서<br>패를 공개하지 않고 이겼어요.</p>`;
+    const rows = r.table.map(t => `<div class="hand${t.amount ? ' won' : ''}">
+      <div><b>${esc(t.name)}</b> · ${t.hand}</div>
+      <div class="five">${t.cards.map(c => Guide.card(c, t.hole.includes(c) ? 'hi' : '')).join('')}</div></div>`).join('');
+    return `<h3>${title}</h3><p>${reason(r.table)}</p>${rows}<small>노란 테두리 = 손에 들고 있던 카드</small>`;
+  }
+  function showResult() {
+    $('result').innerHTML = resultHtml(last) + '<button>닫기</button>';
+    $('result').querySelector('button').onclick = () => $('result').hidden = true;
+    $('result').hidden = false;
+    $('result').scrollTop = 0;
+  }
+  function renderResult(v) {
+    if (v.phase === 'showdown' && v.result) {
+      last = v.result;
+      // 승부를 본 판은 모두에게, 폴드로 끝난 판은 이긴 사람에게 자동으로 띄운다
+      if (shownResult !== v.handNo) {
+        shownResult = v.handNo;
+        if (last.showdown || last.winners.some(w => w.seat === v.me)) showResult();
+        else $('result').hidden = true;
+      }
+    } else if (v.phase === 'preflop' && shownResult && shownResult !== v.handNo) {
+      shownResult = 0;
+      $('result').hidden = true;
+    }
+    $('lastBtn').hidden = !last;
+  }
+  $('lastBtn').onclick = () => last && ($('result').hidden ? showResult() : ($('result').hidden = true));
 
   function renderMine(v) {
     const p = v.seats[v.me];
