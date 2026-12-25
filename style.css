@@ -41,7 +41,7 @@ header button { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
 .fxShout { position: absolute; left: 50%; top: 30%; white-space: nowrap; font-size: 30px; font-weight: 900; color: #ffd45a; text-shadow: 0 0 10px #c8102e, 0 3px 0 #000; }
 .dealer { background: #fff; color: #000; border-radius: 50%; padding: 0 4px; font-size: 10px; margin-right: 2px; }
 #center { position: absolute; left: 50%; top: 51%; transform: translate(-50%, -50%); width: 200px; text-align: center; z-index: 1; }
-#dealerArt { display: block; width: 86px; margin: 0 auto 2px; }
+#dealerArt { display: block; width: 82px; height: 94px; margin: 0 auto 4px; object-fit: cover; border-radius: 50% 50% 14px 14px; border: 2px solid #e7b84b; box-shadow: 0 3px 8px #0009; }
 #pot { font-weight: 700; margin-bottom: 4px; }
 #board { display: flex; justify-content: center; gap: 3px; min-height: 53px; }
 #message { font-size: 13px; margin-top: 4px; white-space: pre-line; }
@@ -82,10 +82,14 @@ header button { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
 .raise button { flex: 1; padding: 7px; font-size: 13px; }
 details { margin-top: 6px; font-size: 13px; color: #9db3a8; }
 details ul { padding-left: 16px; }
+#ranks summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border: 1px solid #456a59; border-radius: 10px; background: #1c3b2d; color: #eef3ef; font-size: 14px; cursor: pointer; }
+#ranks summary::-webkit-details-marker { display: none; }
+#ranks summary span::after { content: "펼치기 ▼"; color: #ffd45a; font-weight: 700; }
+#ranks[open] summary span::after { content: "접기 ▲"; }
 #rankList { display: grid; grid-template-rows: repeat(5, auto); grid-auto-flow: column; grid-template-columns: 1fr 1fr; gap: 3px 6px; margin: 6px 0 0; padding: 0; list-style: none; counter-reset: rank; }
 #rankList li { counter-increment: rank; padding: 2px 6px; border-radius: 6px; background: #14291f; line-height: 1.15; color: #eef3ef; }
 #rankList b::before { content: counter(rank) ". "; }
-#rankList b { display: block; font-size: 12px; }
+#rankList b { display: block; font-size: 12px; flex: none; }
 #rankList small { font-size: 10px; opacity: .75; }
 
 dialog { width: min(440px, 94vw); max-height: 90vh; border: 1px solid #456a59; border-radius: 14px; background: #132a20; color: inherit; padding: 16px; }
@@ -98,3 +102,7 @@ dialog p, dialog li { font-size: 14px; line-height: 1.6; }
 .quiz button { display: block; width: 100%; margin: 6px 0; }
 .guideNav span { font-size: 12px; color: #9db3a8; }
 #gClose { width: 100%; margin-top: 8px; }
+#rankList li.rank { display: block; margin: 0; }
+#rankList small { display: block; }
+#rankList .ex { display: flex; justify-content: space-between; margin-top: 3px; }
+#rankList .ex .card { --w: 29px; }

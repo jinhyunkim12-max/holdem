@@ -81,7 +81,7 @@
   ];
 
   // 게임 화면에 붙여두는 족보표
-  const rankList = () => RANKING.map(([n, , d]) => `<li><b>${n}</b><small>${d}</small></li>`).join('');
+  const rankList = () => RANKING.map(([n, c, d]) => `<li class="rank"><b>${n}</b><small>${d}</small><span class="ex">${cards(c)}</span></li>`).join('');
 
   root.Guide = { card, PAGES, rankingPage: 4, rankList };
 })(window);
