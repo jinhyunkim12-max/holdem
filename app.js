@@ -1,0 +1,429 @@
+// 화면과 진행: 방장(딜러), 참가자, 연습 모드
+(function () {
+  const $ = id => document.getElementById(id);
+  const TURN_MS = 60000, NEXT_MS = 9000;
+  // ?u=2 처럼 붙이면 한 브라우저에서 다른 사람으로 시험할 수 있다
+  const NS = 'holdem' + (new URLSearchParams(location.search).get('u') || '') + ':';
+  const load = k => { try { return JSON.parse(localStorage.getItem(NS + k)); } catch (e) { return null; } };
+  const save = (k, v) => { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch (e) { /* 저장 불가 환경 */ } };
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const cleanName = s => String(s || '').trim().slice(0, 8) || '손님';
+
+  let mode = null;   // host | guest | practice
+  let view = null;   // 지금 화면 상태
+  let send = null;   // 내 행동을 전달하는 함수
+  let net = null, timers = [];
+  let online = true, lastSeen = 0, raiseOpen = false, shownStep = -1;
+  let voice = null;
+
+  // ── 음성대화 ──
+  function setupVoice(myId, signal) {
+    voice = Voice.create({
+      myId, signal, onChange: renderMic,
+      others: () => view ? view.seats.filter(p => p && !p.left && p.id !== myId).map(p => p.id) : []
+    });
+    $('mic').hidden = false;
+    renderMic();
+  }
+  function renderMic() {
+    if (!voice) return;
+    $('mic').textContent = !voice.on ? '🎙 음성대화 참여' : voice.muted ? '🔇 마이크 꺼짐' : '🎙 마이크 켜짐';
+    $('mic').classList.toggle('live', voice.on && !voice.muted);
+    $('micInfo').textContent = voice.on ? `음성 연결 ${voice.connected}명` : '';
+  }
+  $('mic').onclick = async () => {
+    if (!voice) return;
+    try { await voice.toggle(); }
+    catch (e) { alert('마이크를 쓸 수 없어요. 마이크 권한을 허용했는지 확인하고, 카톡 안이라면 크롬이나 사파리로 열어주세요.'); }
+  };
+
+  const every = (fn, ms) => timers.push(setInterval(fn, ms));
+  const parseRoom = () => {
+    const m = location.hash.match(/^#r=(\d)\.([\w-]{8,})\.([\w-]{80,})$/);
+    return m && { broker: Number(m[1]), room: m[2], hostPub: m[3] };
+  };
+
+  // ── 딜러 로직 (방장과 연습 모드 공용) ──
+  function makeDealer(game, onChange) {
+    let turnKey = '', turnAt = 0, endKey = 0, endAt = 0, running = false;
+    const dealer = {
+      game,
+      get running() { return running; },
+      start() { running = true; if (!Poker.startHand(game)) running = false; onChange(); return running; },
+      resume() { running = true; },
+      handle(id, a) {
+        if (a.type === 'leave') Poker.leave(game, id);
+        else if (a.type === 'rebuy') Poker.rebuy(game, id);
+        else if (a.type === 'start') return;
+        else {
+          if (a.step !== game.step) return; // 지난 화면에서 누른 것은 무시
+          if (!Poker.act(game, id, a.type, a.amount)) return;
+          const p = game.seats[Poker.seatOf(game, id)];
+          if (p) p.away = false;
+        }
+        onChange();
+      },
+      tick() {
+        const now = Date.now();
+        if (game.turn >= 0) {
+          const key = game.handNo + ':' + game.step;
+          if (key !== turnKey) { turnKey = key; turnAt = now; }
+          else if (now - turnAt > TURN_MS) {
+            const p = game.seats[game.turn];
+            Poker.act(game, p.id, Poker.legal(game, game.turn).check ? 'check' : 'fold');
+            onChange();
+          }
+        } else if (game.phase === 'showdown' && running) {
+          if (endKey !== game.handNo) { endKey = game.handNo; endAt = now; }
+          else if (now - endAt > NEXT_MS) { if (!Poker.startHand(game)) running = false; onChange(); }
+        }
+      }
+    };
+    return dealer;
+  }
+
+  // ── 방장 ──
+  async function startHost(saved) {
+    mode = 'host';
+    const { room, broker, keys } = saved;
+    const hostId = 'host';
+    const game = saved.game || Poker.createGame(saved.opts);
+    const peers = saved.peers || {}; // id -> pub
+    const keyCache = {};
+    const keyFor = async id => keyCache[id] || (keyCache[id] = await Net.sharedKey(keys.priv, peers[id]));
+    const topic = `holdem-kr/${room}`;
+
+    async function push(id) {
+      if (!peers[id]) return;
+      const v = Poker.view(game, id);
+      v.running = dealer.running;
+      net.send(`${topic}/p/${id}`, await Net.seal(await keyFor(id), v));
+    }
+    function changed() {
+      save('host', { room, broker, keys, opts: saved.opts, game, peers, running: dealer.running, at: Date.now() });
+      view = Poker.view(game, hostId);
+      view.running = dealer.running;
+      render();
+      Object.keys(peers).forEach(push);
+    }
+    const dealer = makeDealer(game, changed);
+    if (saved.running) dealer.resume();
+    Poker.sit(game, hostId, saved.name);
+
+    history.replaceState(null, '', location.pathname + location.search + `#r=${broker}.${room}.${keys.pub}`);
+    send = a => a.type === 'start' ? dealer.start() : dealer.handle(hostId, a);
+    const relay = async (to, from, data) => {
+      if (peers[to]) net.send(`${topic}/p/${to}`, await Net.seal(await keyFor(to), { voice: { from, data } }));
+    };
+    setupVoice(hostId, (to, data) => relay(to, hostId, data));
+
+    const seen = {};
+    let queue = Promise.resolve();
+    net = Net.connect(broker, `${topic}/h`, msg => {
+      queue = queue.then(async () => {
+        if (typeof msg.pub !== 'string') return;
+        const id = await Net.fingerprint(msg.pub);
+        const key = keyCache[id] || await Net.sharedKey(keys.priv, msg.pub);
+        const a = await Net.open(key, msg); // 본인 키가 아니면 여기서 실패
+        if (!(a.seq > (seen[id] || 0))) return;
+        seen[id] = a.seq;
+        peers[id] = msg.pub; keyCache[id] = key;
+        if (a.type === 'hello') {
+          const before = Poker.seatOf(game, id);
+          const p = before >= 0 && game.seats[before];
+          if (!p || p.left || p.name !== cleanName(a.name)) {
+            if (Poker.sit(game, id, cleanName(a.name)) < 0) return net.send(`${topic}/p/${id}`, await Net.seal(key, { full: true }));
+            changed();
+          } else await push(id);
+        } else if (a.type === 'voice') {
+          if (Poker.seatOf(game, id) < 0) return;
+          if (a.to === hostId) voice.receive(id, a.data);
+          else await relay(a.to, id, a.data);
+        } else dealer.handle(id, a);
+      }).catch(() => {});
+    }, up => { online = up; if (up) changed(); else render(); });
+
+    every(() => dealer.tick(), 500);
+    showTable();
+    changed();
+  }
+
+  // ── 참가자 ──
+  async function startGuest(r, name) {
+    mode = 'guest';
+    let me = load('me');
+    if (!me) { me = await Net.makeKeys(); save('me', me); }
+    const id = await Net.fingerprint(me.pub);
+    const key = await Net.sharedKey(me.priv, r.hostPub);
+    const topic = `holdem-kr/${r.room}`;
+    let seq = Date.now();
+    let outbox = Promise.resolve();
+    const tell = a => outbox = outbox.then(async () => {
+      a.seq = seq = Math.max(seq + 1, Date.now());
+      const sealed = await Net.seal(key, a);
+      net.send(`${topic}/h`, { pub: me.pub, ...sealed });
+    }).catch(() => {});
+    send = tell;
+    let left = false;
+    const hello = () => { if (!left) tell({ type: 'hello', name }); };
+    let lastStep = '';
+    net = Net.connect(r.broker, `${topic}/p/${id}`, async msg => {
+      try {
+        const v = await Net.open(key, msg);
+        lastSeen = Date.now();
+        if (v.voice) return void (voice && voice.receive(v.voice.from, v.voice.data));
+        if (v.full) { left = true; return goHome('방이 꽉 찼어요 (최대 8명).'); }
+        const sig = JSON.stringify(v);
+        view = v;
+        if (sig !== lastStep) { lastStep = sig; render(); } else renderStatus();
+      } catch (e) { /* 다른 키의 메시지 */ }
+    }, up => { online = up; if (up) hello(); renderStatus(); });
+    every(hello, 4000);
+    setupVoice(id, (to, data) => tell({ type: 'voice', to, data }));
+    every(renderStatus, 2000);
+    showTable();
+    render();
+  }
+
+  // ── 연습 (통신 없음) ──
+  function startPractice(name) {
+    mode = 'practice';
+    const game = Poker.createGame({ startChips: 1000, sb: 5, bb: 10 });
+    const bots = [['bot1', '봇 민수'], ['bot2', '봇 지영'], ['bot3', '봇 태호']];
+    Poker.sit(game, 'me', name);
+    bots.forEach(([id, n]) => Poker.sit(game, id, n));
+    const dealer = makeDealer(game, () => { view = Poker.view(game, 'me'); view.running = dealer.running; render(); });
+    send = a => a.type === 'start' ? dealer.start() : dealer.handle('me', a);
+    let botStep = -1, botAt = 0;
+    every(() => {
+      dealer.tick();
+      const p = game.seats[game.turn];
+      if (p && p.id !== 'me') {
+        if (botStep !== game.step) { botStep = game.step; botAt = Date.now() + 1200; }
+        else if (Date.now() >= botAt) {
+          const l = Poker.legal(game, game.turn);
+          const strength = Poker.best([...p.cards, ...game.board]).score[0];
+          const roll = Math.random();
+          let type = l.check ? 'check' : 'call', amount;
+          if (l.canRaise && (strength >= 2 ? roll < .5 : roll < .08)) { type = 'raise'; amount = l.minTo; }
+          else if (!l.check && strength === 0 && l.toCall > 20 && roll < .7) type = 'fold';
+          dealer.handle(p.id, { type, amount, step: game.step });
+        }
+      }
+      bots.forEach(([id]) => Poker.rebuy(game, id));
+    }, 300);
+    showTable();
+    dealer.start();
+  }
+
+  // ── 화면 ──
+  function showTable() { $('home').hidden = true; $('table').hidden = false; $('invite').hidden = mode === 'practice'; }
+  function goHome(msg) {
+    timers.forEach(clearInterval); timers = [];
+    if (net) net.close();
+    if (voice) voice.stop();
+    voice = null; $('mic').hidden = true; $('micInfo').textContent = '';
+    net = null; view = null; mode = null; shownStep = -1;
+    $('table').hidden = true; $('home').hidden = false;
+    initHome(msg);
+  }
+
+  function renderStatus() {
+    let t = mode === 'practice' ? '연습 모드 (봇 상대)' : !online ? '🔴 연결 중…' : '🟢 연결됨';
+    if (mode === 'guest' && online && Date.now() - lastSeen > 12000) t = '🟡 방장 응답 기다리는 중';
+    if (mode === 'host') t += ' · 방장 (화면 켜두기)';
+    $('status').textContent = t;
+  }
+
+  function seatPos(i, me) {
+    const k = (i - (me < 0 ? 0 : me) + 8) % 8; // 내 자리를 항상 아래로
+    const P = [[50, 92], [13, 76], [11, 49], [14, 21], [50, 7], [86, 21], [89, 49], [87, 76]];
+    return `left:${P[k][0]}%;top:${P[k][1]}%`;
+  }
+
+  function render() {
+    renderStatus();
+    if (!view) { $('message').textContent = '방장에게 접속 중이에요…\n(방장 화면이 켜져 있어야 해요)'; $('actions').innerHTML = ''; return; }
+    const v = view, over = v.phase === 'showdown';
+    const winners = over && v.result ? v.result.winners.map(w => w.seat) : [];
+    $('seats').innerHTML = v.seats.map((p, i) => {
+      if (!p) return '';
+      const cls = [v.turn === i && 'turn', (p.folded || (!p.inHand && v.phase !== 'waiting')) && 'folded', winners.includes(i) && 'win'].filter(Boolean).join(' ');
+      const hand = over && v.result.hands[i];
+      const act = hand || (p.left ? '퇴장' : !p.inHand && v.phase !== 'waiting' ? '다음 판부터' : p.last);
+      return `<div class="seat ${cls}" style="${seatPos(i, v.me)}"><div class="box">
+        <div class="cards">${i === v.me ? '' : p.cards.map(c => Guide.card(c)).join('')}</div>
+        <div class="name">${v.dealer === i ? '<span class="dealer">D</span>' : ''}${esc(p.name)}</div>
+        <div>💰${p.chips}${p.buyins > 1 ? ` <small>(충전${p.buyins - 1})</small>` : ''}</div>
+        <div class="act">${esc(act || '')}</div></div>
+        <div class="bet">${p.bet ? '● ' + p.bet : ''}</div></div>`;
+    }).join('');
+
+    const count = v.seats.filter(Boolean).length;
+    $('pot').textContent = v.phase === 'waiting' ? `${count} / 8명` : `팟 ${v.pot}`;
+    const best = over && v.result.showdown ? v.result.winners[0].cards : [];
+    $('board').innerHTML = v.board.map(c => Guide.card(c, best.includes(c) ? 'hi' : '')).join('');
+    $('message').textContent = v.phase === 'waiting' ? (mode === 'host' ? '친구들에게 초대 링크를 보내고\n2명 이상 모이면 시작하세요' : '방장이 시작하길 기다려요')
+      : over ? v.result.winners.map(w => `🏆 ${w.name} +${w.amount}${w.hand ? ' ' + w.hand : ''}`).join('\n')
+      : v.turn === v.me ? '내 차례!' : v.seats[v.turn] ? `${v.seats[v.turn].name} 차례` : '';
+    $('log').innerHTML = v.log.slice().reverse().map(l => `<li>${esc(l)}</li>`).join('');
+
+    renderMine(v);
+    renderActions(v);
+    if (v.turn === v.me && v.me >= 0 && shownStep !== v.step && navigator.vibrate) { try { navigator.vibrate(120); } catch (e) { /* 미지원 */ } }
+    shownStep = v.step;
+  }
+
+  function renderMine(v) {
+    const p = v.seats[v.me];
+    $('myCards').innerHTML = p ? p.cards.map(c => Guide.card(c, 'big')).join('') : '';
+    $('tip').textContent = p && p.cards.length && p.folded ? '이번 판은 폴드' : '';
+  }
+
+  function renderActions(v) {
+    const box = $('actions');
+    const p = v.seats[v.me];
+    const l = v.legal;
+    box.innerHTML = '';
+    const button = (label, sub, fn, primary) => {
+      const b = document.createElement('button');
+      b.innerHTML = `${label}${sub ? `<small>${sub}</small>` : ''}`;
+      if (primary) b.className = 'primary';
+      b.onclick = fn;
+      box.appendChild(b);
+      return b;
+    };
+    if (p && p.chips === 0 && (!p.inHand || v.phase === 'showdown')) button('칩 다시 받기', '게임칩이라 공짜', () => send({ type: 'rebuy' }), true);
+    if (mode === 'host' && (v.phase === 'waiting' || (v.phase === 'showdown' && !v.running))) {
+      const n = v.seats.filter(q => q && q.chips > 0).length;
+      button('게임 시작', n < 2 ? '2명 이상 필요' : `${n}명`, () => send({ type: 'start' }), true).disabled = n < 2;
+    }
+    if (!l) { raiseOpen = false; return; }
+    const step = v.step;
+    const go = (type, amount) => { raiseOpen = false; box.innerHTML = ''; send({ type, amount, step }); };
+    button('폴드', '포기', () => go('fold'));
+    if (l.check) button('체크', '그냥 넘기기', () => go('check'), true);
+    else button(l.toCall >= p.chips ? `올인 ${l.toCall}` : `콜 ${l.toCall}`, '따라가기', () => go('call'), true);
+    if (!l.canRaise) return;
+    button(v.seats.some(q => q && q.bet) ? '레이즈' : '벳', '더 걸기', () => { raiseOpen = raiseOpen === step ? false : step; renderActions(v); });
+    if (raiseOpen !== step) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'raise';
+    wrap.innerHTML = `<input type="range" min="${l.minTo}" max="${l.maxTo}" value="${l.minTo}">`;
+    const input = wrap.firstChild;
+    const ok = document.createElement('button');
+    ok.className = 'primary';
+    const label = () => ok.textContent = Number(input.value) >= l.maxTo ? `올인 ${l.maxTo}` : `${input.value}까지 걸기`;
+    const clamp = x => Math.max(l.minTo, Math.min(l.maxTo, Math.round(x)));
+    const called = v.pot + l.toCall, base = p.bet + l.toCall;
+    [['최소', l.minTo], ['팟 절반', base + called / 2], ['팟', base + called], ['올인', l.maxTo]].forEach(([t, x]) => {
+      const b = document.createElement('button');
+      b.textContent = t;
+      b.onclick = () => { input.value = clamp(x); label(); };
+      wrap.appendChild(b);
+    });
+    input.oninput = label;
+    ok.onclick = () => go('raise', Number(input.value));
+    label();
+    wrap.appendChild(ok);
+    box.appendChild(wrap);
+  }
+
+  // ── 튜토리얼 ──
+  let page = 0;
+  function showPage(n) {
+    page = Math.max(0, Math.min(Guide.PAGES.length - 1, n));
+    $('guideBody').innerHTML = Guide.PAGES[page];
+    $('gPage').textContent = `${page + 1} / ${Guide.PAGES.length}`;
+    $('gPrev').disabled = page === 0;
+    $('gNext').textContent = page === Guide.PAGES.length - 1 ? '끝' : '다음';
+    $('guide').scrollTop = 0;
+  }
+  const openGuide = n => { showPage(n); $('guide').showModal(); };
+  $('gPrev').onclick = () => showPage(page - 1);
+  $('gNext').onclick = () => page === Guide.PAGES.length - 1 ? $('guide').close() : showPage(page + 1);
+  $('gClose').onclick = () => $('guide').close();
+  $('guideBody').onclick = e => {
+    const b = e.target.closest('[data-choice]');
+    if (!b) return;
+    const q = b.parentElement;
+    const right = b.dataset.choice === q.dataset.answer;
+    q.querySelector('.feedback').textContent = right ? '⭕ 정답! ' + q.dataset.why : '❌ 다시 골라보세요';
+  };
+
+  $('rankList').innerHTML = Guide.rankList();
+  $('ranks').open = load('ranks') !== false;
+  $('ranks').ontoggle = () => save('ranks', $('ranks').open);
+
+  // ── 첫 화면 ──
+  const nameValue = () => {
+    const n = $('name').value.trim();
+    if (!n) { $('name').focus(); showMsg('닉네임을 먼저 적어주세요.'); return null; }
+    save('name', n);
+    return n;
+  };
+  const showMsg = m => { $('homeMsg').textContent = m || ''; $('homeMsg').hidden = !m; };
+
+  function initHome(msg) {
+    const r = parseRoom();
+    const host = load('host');
+    $('name').value = load('name') || '';
+    $('inapp').hidden = !/KAKAOTALK/i.test(navigator.userAgent);
+    $('createBox').hidden = !!r;
+    $('join').hidden = !r;
+    showMsg(msg);
+    if (!window.isSecureContext || !crypto.subtle) showMsg('https 주소로 열어야 게임할 수 있어요.');
+  }
+
+  $('create').onclick = async () => {
+    const name = nameValue();
+    if (!name) return;
+    $('create').disabled = true;
+    showMsg('방 만드는 중…');
+    try {
+      const [sb, bb] = $('blinds').value.split('/').map(Number);
+      const saved = { name, room: Net.randomId(9), broker: await Net.pickBroker(), keys: await Net.makeKeys(), opts: { startChips: Number($('chips').value), sb, bb } };
+      showMsg('');
+      await startHost(saved);
+    } catch (e) { showMsg(e.message); }
+    $('create').disabled = false;
+  };
+  $('join').onclick = () => { const n = nameValue(); const r = parseRoom(); if (n && r) startGuest(r, n); };
+  $('learn').onclick = () => openGuide(0);
+  $('help').onclick = () => openGuide(Guide.rankingPage);
+  $('practice').onclick = () => startPractice(cleanName($('name').value || '나'));
+  $('exit').onclick = () => {
+    if (mode === 'host') {
+      if (!confirm('방장이 나가면 방이 닫혀요. 나갈까요?')) return;
+      save('host', null);
+      history.replaceState(null, '', location.pathname + location.search);
+    } else if (mode === 'guest') {
+      if (!confirm('게임에서 나갈까요?')) return;
+      send({ type: 'leave' });
+      timers.forEach(clearInterval); timers = [];
+      return void setTimeout(() => goHome(), 300);
+    }
+    goHome();
+  };
+  $('invite').onclick = async () => {
+    const url = location.origin + location.pathname + location.hash;
+    try {
+      if (navigator.share) await navigator.share({ title: '우리끼리 홀덤', text: '포커 한 판 하자 🃏', url });
+      else { await navigator.clipboard.writeText(url); alert('링크를 복사했어요. 카톡에 붙여넣으세요.'); }
+    } catch (e) {
+      if (e.name !== 'AbortError') prompt('이 링크를 복사해서 카톡에 보내세요', url);
+    }
+  };
+
+  // 방장이 새로고침하거나 다시 들어오면 게임을 이어간다
+  (function boot() {
+    initHome();
+    const host = load('host');
+    const r = parseRoom();
+    if (host && Date.now() - host.at < 12 * 3600000 && (!r || r.room === host.room)) {
+      host.name = load('name') || '방장';
+      startHost(host);
+    }
+  })();
+})();
