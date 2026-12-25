@@ -125,3 +125,9 @@ button.primary { background: linear-gradient(180deg, #ffe9a8ee, #eab944cc 50%, #
 input, select { background: #ffffff12; border-color: #ffffff30; }
 select option { background: #14291f; }
 #actions button.primary small { opacity: 1; font-weight: 600; }
+
+#message.won { display: inline-block; margin-top: 8px; padding: 6px 12px; border-radius: 12px; background: #000b; border: 1px solid #ffd45a; color: #ffd45a; font-weight: 800; font-size: 14px; }
+#emotes { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; padding-bottom: 4px; }
+#emotes button { flex: none; white-space: nowrap; font-size: 13px; padding: 8px 12px; border-radius: 999px; }
+.bubble { position: absolute; transform: translate(-50%, -130%); white-space: nowrap; padding: 7px 11px; border-radius: 16px; background: #fff; color: #111; font-size: 13px; font-weight: 700; box-shadow: 0 4px 12px #0008; animation: pop .25s ease-out; }
+@keyframes pop { from { opacity: 0; scale: .5; } }

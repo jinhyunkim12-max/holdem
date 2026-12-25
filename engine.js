@@ -110,7 +110,7 @@
     s = g.seats.findIndex(p => !p);
     if (s < 0) return -1;
     g.seats[s] = { id, name, chips: g.opts.startChips, cards: [], bet: 0, total: 0, inHand: false,
-      folded: false, allIn: false, acted: false, raiseLocked: false, left: false, away: false, buyins: 1, last: '' };
+      folded: false, allIn: false, acted: false, raiseLocked: false, left: false, away: g.handNo > 0, buyins: 1, last: '' };
     log(g, `${name} 님 입장`);
     return s;
   }
@@ -128,6 +128,14 @@
         else if (g.seats.filter(canAct).every(q => q.acted && q.bet === g.currentBet)) progress(g, s);
       }
     } else g.seats[s] = null;
+  }
+
+  function raiseHand(g, id) {
+    const p = g.seats[seatOf(g, id)];
+    if (!p || !p.away) return false;
+    p.away = false;
+    log(g, `✋ ${p.name} 님 참여`);
+    return true;
   }
 
   function rebuy(g, id) {
@@ -304,7 +312,7 @@
     const reveal = g.phase === 'showdown' && g.result && g.result.showdown;
     return {
       phase: g.phase, handNo: g.handNo, step: g.step, dealer: g.dealer, turn: g.turn,
-      move: g.move || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
+      move: g.move || null, emote: g.emote || null, board: g.board, pot: g.phase === 'showdown' ? g.result.pot : pot(g), me,
       sb: g.opts.sb, bb: g.opts.bb, result: g.result, log: g.log.slice(-8),
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {
@@ -315,5 +323,5 @@
     };
   }
 
-  root.Poker = { createGame, sit, leave, rebuy, startHand, act, legal, view, best, compare, seatOf, MAX_SEATS, NAMES };
+  root.Poker = { createGame, sit, leave, rebuy, raiseHand, startHand, act, legal, view, best, compare, seatOf, MAX_SEATS, NAMES };
 })(window);
