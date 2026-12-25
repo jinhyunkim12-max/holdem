@@ -61,6 +61,7 @@
         if (a.type === 'leave') Poker.leave(game, id);
         else if (a.type === 'rebuy') Poker.rebuy(game, id);
         else if (a.type === 'in') Poker.raiseHand(game, id);
+        else if (a.type === 'out') Poker.sitOut(game, id, true);
         else if (a.type === 'start') return;
         else if (a.type === 'emote') {
           const seat = Poker.seatOf(game, id);
@@ -308,7 +309,7 @@
     if (voice) voice.stop();
     Sound.table(false); Sound.duck(false); heard = null; table = null; turnKey = '';
     voice = null; $('mic').hidden = true; $('micInfo').textContent = '';
-    net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; lastBust = null; $('bust').innerHTML = ''; last = null; shownResult = 0; $('result').hidden = true; $('lastBtn').hidden = true; $('fx').innerHTML = '';
+    net = null; view = null; mode = null; shownStep = -1; lastMove = null; lastEmote = null; lastBust = null; $('bust').innerHTML = ''; $('restBtn').hidden = true; last = null; shownResult = 0; $('result').hidden = true; $('lastBtn').hidden = true; $('fx').innerHTML = '';
     $('table').hidden = true; $('home').hidden = false;
     initHome(msg);
   }
@@ -349,15 +350,15 @@
     const winners = over && v.result ? v.result.winners.map(w => w.seat) : [];
     $('seats').innerHTML = v.seats.map((p, i) => {
       if (!p) return '';
-      const cls = [i === v.me && 'me', v.turn === i && 'turn', (p.folded || (!p.inHand && v.phase !== 'waiting')) && 'folded', winners.includes(i) && 'win'].filter(Boolean).join(' ');
+      const cls = [i === v.me && 'me', seatXY(i, v.me)[0] < 30 && 'left', seatXY(i, v.me)[0] > 70 && 'right', v.turn === i && 'turn', (p.folded || (!p.inHand && v.phase !== 'waiting')) && 'folded', winners.includes(i) && 'win'].filter(Boolean).join(' ');
       const hand = over && v.result.hands[i];
-      const act = hand || (p.left ? '퇴장' : p.away ? '👀 구경 중' : !p.inHand && v.phase !== 'waiting' ? '✋ 다음 판부터' : p.last);
+      const act = hand || (p.left ? '퇴장' : p.rest ? '💤 자리비움' : p.away ? '👀 구경 중' : !p.inHand && v.phase !== 'waiting' ? '✋ 다음 판부터' : p.last);
       return `<div class="seat ${cls}" style="${seatPos(i, v.me)}"><div class="box">${Avatars.svg(p.char)}
         <div class="cards">${i === v.me ? '' : p.cards.map(c => Guide.card(c)).join('')}</div>
         <div class="name">${v.dealer === i ? '<span class="dealer">D</span>' : ''}${v.phase !== 'waiting' && i === v.sbSeat ? '<span class="blind">SB</span>' : ''}${v.phase !== 'waiting' && i === v.bbSeat ? '<span class="blind big">BB</span>' : ''}${esc(p.name)}</div>
         <div>💰${p.chips}${p.buyins > 1 ? ` <small>(충전${p.buyins - 1})</small>` : ''}</div>
         <div class="act">${esc(act || '')}</div></div>
-        <div class="bet">${p.bet ? '<i></i> ' + p.bet : ''}</div></div>`;
+        <div class="bet">${p.total ? Fx.stacks(p.total) + `<span>${i === v.me ? '내가 낸 칩 ' + p.total + ' · ' : p.total + '<br>'}${Fx.count(p.total)}개</span>` : ''}</div></div>`;
     }).join('');
 
     const count = v.seats.filter(Boolean).length;
@@ -368,12 +369,14 @@
     $('message').textContent = v.phase === 'waiting' ? (mode === 'host' ? '2명 이상 모이면\n게임 시작을 눌러주세요' : '딜러가 시작하길 기다려요')
       : over ? v.result.winners.map(w => `🏆 ${w.name} 승! +${w.amount}${w.hand ? ' ' + w.hand : ''}`).join('\n')
         + (v.result.showdown ? '' : '\n(나머지 모두 폴드)') + (v.running ? '\n잠시 후 다음 판' : '')
+      : v.seats[v.me] && v.seats[v.me].rest ? '자리비움 중이에요\n칩과 자리는 그대로예요'
       : v.seats[v.me] && v.seats[v.me].away ? '구경 중이에요. 끼려면 아래 ✋ 손들기'
       : v.turn === v.me ? '내 차례!' : v.seats[v.turn] ? `${v.seats[v.turn].name} 차례` : '';
     $('log').innerHTML = v.log.slice().reverse().map(l => `<li>${esc(l)}</li>`).join('');
 
     playCards(v);
     playPeople(v);
+    $('restBtn').hidden = !v.seats[v.me] || !!v.seats[v.me].away;
     playMove(v);
     playEmote(v);
     playBust(v);
@@ -522,7 +525,7 @@
       box.appendChild(b);
       return b;
     };
-    if (p && p.away) button('✋ 손들고 끼기', '다음 판부터 카드를 받아요', () => send({ type: 'in' }), true);
+    if (p && p.away) button(p.rest ? '↩ 돌아오기' : '✋ 손들고 끼기', '다음 판부터 카드를 받아요', () => send({ type: 'in' }), true);
     if (p && p.chips === 0 && (!p.inHand || v.phase === 'showdown')) button('칩 다시 받기', '게임칩이라 공짜', () => send({ type: 'rebuy' }), true);
     if (mode === 'host' && (v.phase === 'waiting' || (v.phase === 'showdown' && !v.running))) {
       const n = v.seats.filter(q => q && q.chips > 0 && !q.away && !q.left).length;
@@ -598,6 +601,10 @@
   $('bgmBtn').onclick = () => { Sound.toggle('bgm'); soundLabels(); };
   $('sfxBtn').onclick = () => { Sound.toggle('sfx'); soundLabels(); };
   soundLabels();
+  $('restBtn').onclick = () => {
+    if (view && view.turn === view.me && !confirm('지금 자리를 비우면 이번 판은 폴드돼요. 비울까요?')) return;
+    if (send) send({ type: 'out' });
+  };
   $('rankList').innerHTML = Guide.rankList();
   $('ranks').open = load('ranks') !== false;
   $('ranks').ontoggle = () => save('ranks', $('ranks').open);

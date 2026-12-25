@@ -131,12 +131,12 @@
   }
 
   // 연결이 끊긴 사람은 폴드시키고 구경 상태로 둔다 (자리와 칩은 유지)
-  function sitOut(g, id) {
+  function sitOut(g, id, manual) {
     const s = seatOf(g, id);
     const p = g.seats[s];
     if (!p) return;
-    p.away = true; p.gone = true;
-    log(g, `${p.name} 님 연결 끊김`);
+    p.away = true; p.gone = !manual; p.rest = !!manual;
+    log(g, `${p.name} 님 ${manual ? '자리비움' : '연결 끊김'}`);
     if (p.inHand && !p.folded && !p.allIn && g.phase !== 'showdown' && g.phase !== 'waiting') {
       p.folded = true; p.last = '폴드';
       if (g.seats.filter(inHand).length === 1 || g.turn === s || g.seats.filter(canAct).every(q => q.acted && q.bet === g.currentBet)) progress(g, s);
@@ -150,7 +150,7 @@
       if (!q || q.left || (hostLeft && q.id === v.host)) return;
       const lost = q.id === v.host;
       g.seats[i] = { id: q.id, name: q.name, char: q.char, chips: q.chips + q.total, cards: [], bet: 0, total: 0, inHand: false, folded: false,
-        allIn: false, acted: false, raiseLocked: false, left: false, away: lost || q.away, gone: lost, buyins: q.buyins, last: '' };
+        allIn: false, acted: false, raiseLocked: false, left: false, away: lost || q.away, rest: q.rest, gone: lost, buyins: q.buyins, last: '' };
     });
     g.handNo = v.handNo; g.dealer = v.dealer; g.step = v.step + 1000;
     log(g, '딜러가 바뀌었어요. 낸 칩은 돌려드려요');
@@ -160,7 +160,7 @@
   function raiseHand(g, id) {
     const p = g.seats[seatOf(g, id)];
     if (!p || !p.away) return false;
-    p.away = false;
+    p.away = false; p.rest = false;
     log(g, `✋ ${p.name} 님 참여`);
     return true;
   }
@@ -358,7 +358,7 @@
       legal: me >= 0 ? legal(g, me) : null,
       seats: g.seats.map((p, i) => p && {
         id: p.id, name: p.name, char: p.char, chips: p.chips, total: p.total, bet: p.bet, inHand: p.inHand, folded: p.folded, allIn: p.allIn,
-        last: p.last, left: p.left, away: p.away, buyins: p.buyins,
+        last: p.last, left: p.left, away: p.away, rest: p.rest, buyins: p.buyins,
         cards: i === me || (reveal && inHand(p)) ? p.cards : (p.inHand && !p.folded ? ['??', '??'] : [])
       })
     };

@@ -96,5 +96,8 @@
     setTimeout(() => box.remove(), 5000);
   }
 
-  root.Fx = { bet, bust, stacks };
+  // 금액을 칩으로 바꾸면 몇 개인지
+  const count = amount => DENOMS.reduce((a, [v]) => ({ n: a.n + Math.floor(a.rest / v), rest: a.rest % v }), { n: 0, rest: amount }).n;
+
+  root.Fx = { bet, bust, stacks, count };
 })(window);
